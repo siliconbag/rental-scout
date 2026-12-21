@@ -1,0 +1,11 @@
+[
+  {
+    "channel": "messenger",
+    "agent": "Sample agency",
+    "thread": "sample-thread",
+    "externalId": "sample-question",
+    "direction": "in",
+    "body": "Is your search still active?",
+    "at": "2030-05-10T10:00:00Z"
+  }
+]

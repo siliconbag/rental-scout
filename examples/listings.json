@@ -1,0 +1,16 @@
+[
+  {
+    "externalId": "sample-a",
+    "title": "Example courtyard",
+    "price": 1850,
+    "beds": 3,
+    "baths": 2,
+    "tags": [
+      "quiet",
+      "terrace"
+    ],
+    "status": "available",
+    "description": "Synthetic sample. No verified address.",
+    "contact": "Sample agency"
+  }
+]

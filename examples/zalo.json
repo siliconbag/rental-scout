@@ -1,0 +1,12 @@
+{
+  "agent": "Sample agency",
+  "thread": "example",
+  "messages": [
+    {
+      "id": "example-in",
+      "sender": "agent",
+      "at": "2030-01-01T00:00:00Z",
+      "text": "Bạn còn tìm nhà không?"
+    }
+  ]
+}

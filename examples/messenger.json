@@ -1,0 +1,12 @@
+{
+  "agent": "Sample agency",
+  "self": "Example tenant",
+  "thread": "example",
+  "messages": [
+    {
+      "sender_name": "Sample agency",
+      "timestamp_ms": 1893456000000,
+      "content": "Is your search still active?"
+    }
+  ]
+}

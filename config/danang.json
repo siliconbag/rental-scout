@@ -1,0 +1,87 @@
+{
+  "city": "Đà Nẵng",
+  "country": "VN",
+  "language": "ru",
+  "agentLanguage": "vi",
+  "currency": "VND",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "budget": 30000000,
+  "bedrooms": 4,
+  "bathrooms": 3,
+  "household": {
+    "adults": 2,
+    "children": 1
+  },
+  "preferred": [
+    "quiet",
+    "office",
+    "dryer",
+    "renovated",
+    "terrace"
+  ],
+  "avoid": [
+    "mold",
+    "construction"
+  ],
+  "areas": [
+    "Sơn Trà",
+    "Hải Châu",
+    "Ngũ Hành Sơn"
+  ],
+  "excludedAreas": [
+    "Hội An"
+  ],
+  "requirements": [
+    "beds",
+    "showers",
+    "utilities",
+    "condition",
+    "street",
+    "ready",
+    "lease",
+    "exit",
+    "deposit",
+    "video"
+  ],
+  "sources": [
+    {
+      "type": "nhatot",
+      "id": "vn",
+      "region": 3017,
+      "categories": [
+        1020,
+        1010
+      ],
+      "pages": 2,
+      "wards": [],
+      "enabled": false
+    },
+    {
+      "type": "marketplace",
+      "path": "marketplace.json",
+      "id": "marketplace",
+      "enabled": false
+    }
+  ],
+  "channels": [
+    "zalo",
+    "messenger"
+  ],
+  "mode": "search",
+  "intervalMinutes": 180,
+  "travelMode": "TWO_WHEELER",
+  "visitMinutes": 30,
+  "bufferMinutes": 15,
+  "calendars": [
+    "primary"
+  ],
+  "places": [
+    "supermarket",
+    "cafe",
+    "park"
+  ],
+  "mapTiles": false,
+  "autoDraft": false,
+  "autoVision": false,
+  "blockedAgents": []
+}

@@ -1,0 +1,57 @@
+{
+  "city": "Example Bay",
+  "country": "XX",
+  "language": "en",
+  "agentLanguage": "en",
+  "currency": "USD",
+  "timezone": "UTC",
+  "budget": 2400,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "household": {
+    "adults": 2,
+    "children": 1
+  },
+  "preferred": [
+    "quiet",
+    "terrace",
+    "office"
+  ],
+  "avoid": [
+    "mold",
+    "construction"
+  ],
+  "areas": [],
+  "excludedAreas": [],
+  "requirements": [
+    "beds",
+    "showers",
+    "utilities",
+    "condition",
+    "street",
+    "ready",
+    "lease",
+    "exit",
+    "deposit",
+    "video"
+  ],
+  "sources": [],
+  "channels": [],
+  "mode": "search",
+  "intervalMinutes": 180,
+  "travelMode": "DRIVE",
+  "visitMinutes": 30,
+  "bufferMinutes": 15,
+  "calendars": [
+    "primary"
+  ],
+  "places": [
+    "supermarket",
+    "cafe",
+    "park"
+  ],
+  "mapTiles": false,
+  "autoDraft": false,
+  "autoVision": false,
+  "blockedAgents": []
+}

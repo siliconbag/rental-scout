@@ -1,0 +1,65 @@
+{
+  "city": "Lisboa",
+  "country": "PT",
+  "language": "en",
+  "agentLanguage": "pt",
+  "currency": "EUR",
+  "timezone": "Europe/Lisbon",
+  "budget": 2400,
+  "bedrooms": 3,
+  "bathrooms": 2,
+  "household": {
+    "adults": 2,
+    "children": 1
+  },
+  "preferred": [
+    "elevador",
+    "varanda"
+  ],
+  "avoid": [
+    "mold",
+    "construction"
+  ],
+  "areas": [
+    "Alvalade"
+  ],
+  "excludedAreas": [],
+  "requirements": [
+    "beds",
+    "showers",
+    "utilities",
+    "condition",
+    "street",
+    "ready",
+    "lease",
+    "exit",
+    "deposit",
+    "video"
+  ],
+  "sources": [
+    {
+      "type": "file",
+      "id": "local",
+      "path": "feed.json",
+      "enabled": false
+    }
+  ],
+  "channels": [],
+  "mode": "search",
+  "intervalMinutes": 180,
+  "travelMode": "DRIVE",
+  "visitMinutes": 30,
+  "bufferMinutes": 15,
+  "calendars": [
+    "primary"
+  ],
+  "places": [
+    "supermarket",
+    "cafe",
+    "park"
+  ],
+  "mapTiles": false,
+  "autoDraft": false,
+  "autoVision": false,
+  "blockedAgents": []
+}

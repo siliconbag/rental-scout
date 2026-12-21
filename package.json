@@ -1,0 +1,34 @@
+{
+  "name": "rental-scout",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev --webpack -H 127.0.0.1",
+    "build": "next build --webpack",
+    "start": "next start -H 127.0.0.1",
+    "scout": "node --disable-warning=ExperimentalWarning scripts/scout.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
+    "check": "tsc --noEmit --incremental false",
+    "privacy": "node scripts/privacy.mjs",
+    "format": "prettier --write app lib integrations scripts tests",
+    "verify": "npm run privacy && npm run check && npm test && npm run build && docker compose config --quiet"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}

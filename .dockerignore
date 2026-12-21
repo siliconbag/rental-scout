@@ -1,0 +1,14 @@
+**
+!package*.json
+!tsconfig.json
+!next.config.mjs
+!app/**
+!lib/**
+!agents/**
+!integrations/**
+!scripts/**
+!examples/**
+!tests/**
+!config/default.json
+!config/danang.json
+!config/lisbon.json
