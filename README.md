@@ -46,7 +46,7 @@ npm run browser:install
 npm run browser
 ```
 
-Sign in on the site, review the intended conversation, choose or create a listing and select **Hand over for 1 hour**. Revoke at any time. Each send needs your confirmation. To use your own AI client see [browser and MCP setup](docs/browser.md). A separate gateway remains available for API-based background integrations.
+Sign in on the site, return to the panel, choose **Monitor rentals**, review exclusions and click **Start monitoring**. By default the agent checks known rental chats and discovers new ones five minutes after each scan. Keep the browser open. **Take back all** stops monitoring. Each send needs your confirmation. See [browser and MCP setup](docs/browser.md).
 
 ## Set up a search
 

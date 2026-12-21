@@ -85,7 +85,7 @@ test("control panel opens one Zalo tab and shows preview only", async () => {
   const v = await chat(tab, "zalo");
   assert.equal(history("zalo", v.thread).length, 0);
   await control.locator("article select").first().selectOption(id);
-  await control.getByText("Hand over for 1 hour").click();
+  await control.getByText("Hand over this chat").click();
   await control.waitForTimeout(400);
   assert.equal(c.grants.size, 1, await control.locator("#notice").innerText());
   assert.equal(history("zalo", v.thread).length, 1);
@@ -187,7 +187,7 @@ test("Marketplace imports selected cards only and leaves rate open", async () =>
     undefined,
   );
 });
-test("trusted keyboard input and timeout revoke the grant", async () => {
+test("keyboard input revokes the grant, elapsed hours do not", async () => {
   const p = c.page("messenger");
   await c.preview("messenger");
   await c.handoff("messenger", id, false, false);
@@ -196,9 +196,15 @@ test("trusted keyboard input and timeout revoke the grant", async () => {
   assert.equal(c.grants.size, 0);
   await c.preview("messenger");
   await c.handoff("messenger", id, false, false);
-  c.grants.get("messenger")!.expires = Date.now() - 10;
-  await c.tick("messenger");
-  assert.equal(c.grants.size, 0);
+  const clock = Date.now;
+  try {
+    Date.now = () => clock() + 7200000;
+    await c.tick("messenger");
+    assert.equal(c.grants.size, 1);
+  } finally {
+    Date.now = clock;
+    c.stopAll();
+  }
 });
 test("changed message before send blocks keyboard input and leaves approval unused", async () => {
   const p = c.page("messenger");
@@ -242,6 +248,7 @@ test("MCP can read only opt-in turns and propose a version-bound draft, never se
   const tools = await client.listTools();
   assert.deepEqual(tools.tools.map((t) => t.name).sort(), [
     "rental_draft",
+    "rental_list",
     "rental_read",
     "rental_release",
   ]);
@@ -291,4 +298,258 @@ test("MCP can read only opt-in turns and propose a version-bound draft, never se
   assert.equal((await call("rental_read")).isError, true);
   await client.close();
   await server.close();
+});
+const opts = {
+  minutes: 5,
+  discover: true,
+  include: [],
+  exclude: [],
+  mcp: false,
+  ai: false,
+};
+async function idle(ch: "zalo" | "messenger") {
+  for (let i = 0; i < 200 && c.watches.get(ch)?.busy; i++)
+    await new Promise((r) => setTimeout(r, 50));
+  const w = c.watches.get(ch);
+  assert.ok(
+    w && !w.busy && w.last,
+    JSON.stringify((await c.summary()).sessions.find((x) => x.channel === ch)),
+  );
+  return w;
+}
+const listZalo = `<div id="conversationList">
+<div anim-data-id="a1"><div class="conv-item"><span class="conv-item-title__name">Broker A</span> Cho thuê nhà</div></div>
+<div anim-data-id="a2"><div class="conv-item"><span class="conv-item-title__name">Broker B</span> Thanks</div></div>
+<div anim-data-id="skip"><div class="conv-item"><span class="conv-item-title__name">Skip</span> Rental agent</div></div>
+<div anim-data-id="friend"><div class="conv-item"><span class="conv-item-title__name">Family</span> Dinner</div></div>
+<div anim-data-id="group" data-group="true"><div class="conv-item"><span class="conv-item-title__name">Group</span> Real estate</div></div>
+</div><main></main><div id="richInput" contenteditable style="height:40px"></div>
+<script>
+window.opened=[];window.count=1;
+document.querySelector("#conversationList").onclick=e=>{
+ const row=e.target.closest("[anim-data-id]"),key=row.getAttribute("anim-data-id");
+ opened.push(key);
+ document.querySelector(".selected")?.classList.remove("selected");
+ row.querySelector(".conv-item").classList.add("selected");
+ document.querySelector("main").innerHTML=Array.from({length:key==="a1"?window.count:1},(_,i)=>'<div id="bb_msg_id_'+key+i+'"><span data-qid="x@'+i+'_1_'+key+'">'+key+' turn '+i+'</span></div>').join("");
+};
+</script>`;
+test("panel monitors all rental chats across hours, discovers new ones and deduplicates after restart", async () => {
+  c.stopAll();
+  const p = c.page("zalo");
+  await p.setContent(listZalo);
+  await control.getByText("Take back all").click();
+  await control.getByText("Monitor rentals").first().click();
+  await control.locator("article textarea").first().fill("Broker B");
+  await control.locator("article textarea").last().fill("Skip");
+  await control.getByText("Start monitoring").click();
+  await control.getByText("Stop monitoring").waitFor();
+  const w = await idle("zalo");
+  assert.deepEqual(await p.evaluate(() => (window as any).opened), [
+    "a1",
+    "a2",
+  ]);
+  assert.equal(w.received, 2);
+  assert.equal(w.checked, 2);
+  assert.equal(w.entries.size, 0);
+  await c.tick("zalo");
+  assert.equal(await p.evaluate(() => (window as any).opened.length), 2);
+  await p.evaluate(() => {
+    (window as any).count = 16;
+    document.querySelector(
+      "[anim-data-id=a1] .conv-item",
+    )!.lastChild!.textContent = "OK";
+    document
+      .querySelector("#conversationList")!
+      .insertAdjacentHTML(
+        "beforeend",
+        '<div anim-data-id="a3"><div class="conv-item"><span class="conv-item-title__name">Broker C</span> House for rent</div></div>',
+      );
+  });
+  const clock = Date.now;
+  try {
+    Date.now = () => clock() + 7200000;
+    await Promise.all([c.tick("zalo"), c.tick("zalo", true)]);
+  } finally {
+    Date.now = clock;
+  }
+  assert.equal(w.checked, 3);
+  assert.equal(w.received, 16);
+  const { threadKey } = await import("../scripts/browser/sites.ts");
+  const h = history("zalo", threadKey("zalo", "a1"));
+  assert.equal(h.length, 16);
+  assert.equal(h.at(-1)?.body, "a1 turn 15");
+  assert.equal(h.at(-1)?.card, null);
+  await control.getByText("Stop monitoring").click();
+  await control.getByText("Stop monitoring").waitFor({ state: "hidden" });
+  assert.equal(c.watches.size, 0);
+  await c.watch("zalo", { ...opts, discover: false });
+  const again = await idle("zalo");
+  assert.equal(again.checked, 3);
+  assert.equal(again.received, 0);
+  await p.keyboard.press("Tab");
+  await c.tick("zalo", true);
+  assert.equal(c.watches.size, 0);
+});
+test("Messenger monitoring shares only matched threads, stops on draft and denies unlinked proposals", async () => {
+  const tab = c.page("messenger");
+  await tab.setContent(`<nav role="navigation">
+<a href="/messages/t/f1/"><span dir="auto">Realtor One</span></a>
+<a href="/messages/e2ee/t/f2/"><span dir="auto">Agent Two</span> Apartment for rent</a>
+<a href="/messages/t/f3/"><span dir="auto">Friend</span></a>
+<a href="https://example.invalid/messages/t/f4/">Realtor Other</a></nav>
+<main></main><div contenteditable="true" role="textbox" style="height:30px"></div>
+<script>document.querySelector("nav").onclick=e=>{
+e.preventDefault();const a=e.target.closest("a");history.pushState({}, "",a.href);
+const n=a.firstChild.textContent;
+document.querySelector("main").innerHTML='<div role="log" aria-label="Messages with '+n+'"><div role="row" aria-label="'+n+':"><span dir="auto">'+n+' message</span></div></div>';
+}</script>`);
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } =
+    await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { browserAgent } = await import("../scripts/browser/tools.ts");
+  const server = browserAgent(c),
+    client = new Client({ name: "monitor", version: "1" });
+  const [one, two] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(one), server.connect(two)]);
+  const call = (name: string, args: Record<string, string> = {}) =>
+    client.callTool({ name, arguments: { channel: "messenger", ...args } });
+  const read = async (name: string, args: Record<string, string> = {}) =>
+    JSON.parse(
+      ((await call(name, args)).content as { text: string }[])[0].text,
+    );
+  c.mcpEnabled = true;
+  await c.watch("messenger", { ...opts, mcp: true });
+  await idle("messenger");
+  const { threads } = await read("rental_list");
+  assert.deepEqual(
+    threads.map((t: any) => t.agent),
+    ["Realtor One", "Agent Two"],
+  );
+  const { thread, version } = threads[1];
+  assert.equal(
+    (await read("rental_read", { thread })).turns[0].body,
+    "Agent Two message",
+  );
+  assert.equal((await call("rental_read")).isError, true);
+  assert.equal(
+    (await call("rental_draft", { thread, version, body: "Question?" }))
+      .isError,
+    true,
+  );
+  await command(
+    {
+      op: "link",
+      channel: "messenger",
+      thread,
+      id,
+      externalId: history("messenger", thread).at(-1)!.externalId,
+    },
+    tenant,
+  );
+  const linked = await read("rental_read", { thread });
+  assert.notEqual(linked.version, version);
+  assert.equal(
+    (
+      await read("rental_draft", {
+        thread,
+        version: linked.version,
+        body: "Question?",
+      })
+    ).state,
+    "draft",
+  );
+  await tab.getByRole("textbox").fill("Personal draft");
+  assert.equal((await call("rental_list")).isError, true);
+  await c.tick("messenger", true);
+  assert.equal(c.watches.size, 0);
+  assert.equal(await tab.getByRole("textbox").innerText(), "Personal draft");
+  await client.close();
+  await server.close();
+});
+test("revocation during scan stops imports, unsupported login and guest access fail closed", async () => {
+  const tab = c.page("zalo");
+  await tab.setContent(listZalo);
+  await c.watch("zalo", opts);
+  await tab.waitForSelector(".selected");
+  const w = c.watches.get("zalo")!;
+  c.stopAll();
+  await tab.waitForTimeout(700);
+  assert.equal(w.checked, 0);
+  assert.equal(w.entries.size, 0);
+  await tab.setContent('<input type="password">');
+  await c.watch("zalo", opts);
+  await tab.waitForTimeout(150);
+  assert.equal(c.watches.size, 0);
+  await assert.rejects(
+    command(
+      { op: "browserRoster", channel: "zalo" },
+      { name: "guest", owner: false },
+    ),
+    /owner only/,
+  );
+});
+test("virtual list discovers a catalog contact and explicit review links only the selected turn", async () => {
+  const tab = c.page("zalo");
+  await tab.setContent(listZalo);
+  ingest(
+    "test",
+    [
+      {
+        title: "Virtual example",
+        externalId: "virtual",
+        contact: "Example Broker",
+      },
+    ],
+    config(),
+  );
+  await tab.evaluate(() => {
+    const list = document.querySelector<HTMLElement>("#conversationList")!;
+    list.style.cssText = "height:100px;overflow:auto;";
+    list.innerHTML =
+      '<div style="height:210px"><div anim-data-id="other"><div class="conv-item"><span class="conv-item-title__name">Family</span></div></div></div>';
+    list.onscroll = () => {
+      if (list.scrollTop > 50)
+        list.firstElementChild!.innerHTML =
+          '<div anim-data-id="deep"><div class="conv-item"><span class="conv-item-title__name">Example Broker</span> OK</div></div>';
+    };
+  });
+  await c.watch("zalo", opts);
+  const w = await idle("zalo");
+  assert.equal(w.received, 1);
+  assert.deepEqual(await tab.evaluate(() => (window as any).opened), ["deep"]);
+  c.stopAll();
+  // A virtual list recycles its selected row. The owner reopens the intended
+  // chat before switching from automatic discovery to focused review.
+  await tab
+    .locator('[anim-data-id="deep"] .conv-item')
+    .evaluate((e: HTMLElement) => e.click());
+  const v = await c.preview("zalo");
+  assert.equal(history("zalo", v.thread)[0].card, null);
+  await c.handoff("zalo", id, false, false);
+  const rows = history("zalo", v.thread);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].card, id);
+  c.stopAll();
+});
+test("new channel scans cannot attach a property or share content without consent", async () => {
+  const item = {
+    channel: "messenger",
+    agent: "Synthetics",
+    thread: "web:test",
+    externalId: "one",
+    at: new Date().toISOString(),
+    direction: "in",
+    body: "Demo",
+  };
+  for (const params of [
+    { monitor: true, items: [{ ...item, card: id }] },
+    { items: [item] },
+  ]) {
+    await assert.rejects(
+      command({ op: "browserSync", ...params }, tenant),
+      /policy/,
+    );
+  }
+  assert.equal(history("messenger", item.thread).length, 0);
 });

@@ -5,6 +5,7 @@ import {
   now,
   config,
   missing,
+  normalize,
   reasons as exclusionReasons,
   listing,
   message,
@@ -255,6 +256,31 @@ export async function command(raw: unknown, user: User) {
         head,
       );
     }
+    case "browserRoster": {
+      const channel = z.enum(["zalo", "messenger"]).parse(data.channel);
+      if (c.mode === "paused" || !c.channels.includes(channel))
+        throw Error("policy");
+      return {
+        blocked: c.blockedAgents.map(normalize),
+        contacts: [
+          ...new Set(
+            cards()
+              .map((l) => normalize(l.contact || ""))
+              .filter(
+                (name) =>
+                  name.length >= 6 && name.includes(" ") && !/\d/.test(name),
+              ),
+          ),
+        ],
+        threads: rows(
+          `SELECT thread,agent,externalId AS head,body,direction,card FROM (
+          SELECT *,row_number() OVER(PARTITION BY thread ORDER BY at DESC,rowid DESC) AS position
+          FROM messages WHERE channel=? AND thread LIKE 'web:%'
+        ) WHERE position=1`,
+          channel,
+        ),
+      };
+    }
     case "browserStatus": {
       return {
         language: c.language,
@@ -292,7 +318,8 @@ export async function command(raw: unknown, user: User) {
         !["zalo", "messenger"].includes(last.channel) ||
         !c.channels.includes(last.channel) ||
         !last.thread.startsWith("web:") ||
-        !last.card ||
+        c.blockedAgents.some((a) => normalize(a) === normalize(last.agent)) ||
+        (data.monitor === true ? !!last.card : !last.card) ||
         batch.some(
           (x) =>
             x.card !== last.card ||
@@ -303,9 +330,10 @@ export async function command(raw: unknown, user: User) {
         )
       )
         throw Error("policy");
+      const assign = data.assign === true && data.monitor !== true;
       for (const m of batch) {
         const old = rows<{
-          card: string;
+          card: string | null;
           agent: string;
           direction: string;
           body: string;
@@ -317,14 +345,15 @@ export async function command(raw: unknown, user: User) {
         )[0];
         if (
           old &&
-          (old.card !== m.card ||
+          ((old.card && m.card && old.card !== m.card) ||
+            (!old.card && m.card && !assign) ||
             old.agent !== m.agent ||
             old.direction !== m.direction ||
             old.body !== m.body)
         )
           throw Error("thread changed");
       }
-      const fresh = receive(batch);
+      const fresh = receive(batch, assign);
       let ai = "off";
       if (
         data.ai === true &&
@@ -335,7 +364,7 @@ export async function command(raw: unknown, user: User) {
         try {
           await translate(last, c);
           ai = "translated";
-          if (c.mode === "search") {
+          if (last.card && c.mode === "search") {
             await suggest(last, c);
             ai = "draft";
           }

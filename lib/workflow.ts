@@ -70,7 +70,7 @@ export function history(channel: string, thread: string) {
     thread,
   ).reverse();
 }
-export function receive(raw: unknown) {
+export function receive(raw: unknown, assignReviewed = false) {
   const msgs = message.array().max(500).parse(raw);
   return transaction(() => {
     const fresh: Message[] = [];
@@ -78,21 +78,34 @@ export function receive(raw: unknown) {
       if (m.card) card(m.card);
       if (m.media && (!m.card || m.direction !== "in"))
         throw Error("assign inbound property media first");
-      if (
+      const assigned =
+        assignReviewed &&
+        m.card &&
         run(
-          "INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,?,?,NULL)",
+          "UPDATE messages SET card=? WHERE card IS NULL AND channel=? AND thread=? AND externalId=? AND agent=? AND direction=? AND body=?",
+          m.card,
           m.channel,
           m.thread,
           m.externalId,
           m.agent,
-          new Date(m.at).toISOString(),
           m.direction,
           m.body,
-          m.card || null,
-        )
-      ) {
+        );
+      const inserted = run(
+        "INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,?,?,NULL)",
+        m.channel,
+        m.thread,
+        m.externalId,
+        m.agent,
+        new Date(m.at).toISOString(),
+        m.direction,
+        m.body,
+        m.card || null,
+      );
+      if (assigned || inserted) {
+        if (assigned) event("linked", m.card!);
         if (m.media && m.card) addMedia(card(m.card), m.media);
-        fresh.push(m);
+        if (inserted) fresh.push(m);
         for (const a of actions())
           if (
             ["approved", "draft"].includes(a.state) &&

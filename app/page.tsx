@@ -459,8 +459,8 @@ export default function Workspace() {
             <pre>{"npm ci\nnpm run browser:install\nnpm run browser"}</pre>
             <p>
               {t(
-                "Sign in on the site yourself. Return to the control tab to review one conversation, choose a property and hand over access. Use Take back all to stop.",
-                "Войдите на сайте самостоятельно. Вернитесь в панель управления, проверьте диалог, выберите дом и передайте доступ. Чтобы остановить работу, нажмите «Вернуть все управление».",
+                "Sign in on the site yourself. Return to the control tab and select Monitor rentals. Choose the interval and exclusions. Use Take back all to stop.",
+                "Войдите на сайте самостоятельно. В панели управления нажмите «Следить за арендой», задайте интервал и исключения. Чтобы остановить работу, нажмите «Вернуть все управление».",
               )}
             </p>
           </details>

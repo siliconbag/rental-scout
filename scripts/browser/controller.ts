@@ -1,3 +1,5 @@
+import { arm } from "./arm.ts";
+import { RentalWatch, type Options } from "./watch.ts";
 import type { BrowserContext, Page } from "playwright";
 import {
   chat,
@@ -35,7 +37,6 @@ type Grant = {
   view: View;
   card: string;
   ai: boolean;
-  expires: number;
   note: string;
   busy: boolean;
 };
@@ -44,6 +45,7 @@ export class Controller {
   context: BrowserContext;
   post: Post;
   pages = new Map<Site, Page>();
+  watches = new Map<Channel, RentalWatch>();
   grants = new Map<Channel, Grant>();
   previews = new Map<Channel, View>();
   notes = new Map<Channel, string>();
@@ -60,12 +62,10 @@ export class Controller {
     const sessions = (["zalo", "messenger"] as Channel[]).map((channel) => {
       let g = this.grants.get(channel);
       if (
-        g &&
-        (s.mode === "paused" ||
-          !s.channels.includes(channel) ||
-          Date.now() >= g.expires)
+        (g || this.watches.has(channel)) &&
+        (s.mode === "paused" || !s.channels.includes(channel))
       ) {
-        this.stop(channel, "expired");
+        this.stop(channel, "policy");
         g = undefined;
       }
       const pending =
@@ -84,13 +84,15 @@ export class Controller {
         mcp: g?.mcp,
         card: g?.card,
         note: g?.note || this.notes.get(channel),
-        expires: g?.expires,
+        watch: this.watches.get(channel)?.summary(),
         pending,
       };
     });
     return { ...s, approved: undefined, sessions, mcpEnabled: this.mcpEnabled };
   }
   stop(channel: Channel, note = "stopped") {
+    this.watches.get(channel)?.cancel();
+    this.watches.delete(channel);
     this.grants.delete(channel);
     this.previews.delete(channel);
     this.notes.set(channel, note);
@@ -138,11 +140,7 @@ export class Controller {
     return { agent: v.agent, turns: v.turns, thread: v.thread };
   }
   ensure(g: Grant) {
-    if (
-      this.grants.get(g.view.channel) !== g ||
-      g.expires <= Date.now() ||
-      g.page.isClosed()
-    )
+    if (this.grants.get(g.view.channel) !== g || g.page.isClosed())
       throw new Hold("expired");
   }
   async handoff(
@@ -167,46 +165,7 @@ export class Controller {
       )
     )
       throw new Hold("policy");
-    await page.evaluate(() => {
-      const win = window as Window & {
-        scoutTouched?: boolean;
-        scoutWatch?: AbortController;
-        scoutEnter?: boolean;
-      };
-      win.scoutWatch?.abort();
-      win.scoutWatch = new AbortController();
-      win.scoutEnter = false;
-      win.scoutTouched = false;
-      for (const name of [
-        "pointerdown",
-        "keydown",
-        "wheel",
-        "paste",
-        "touchstart",
-        "visibilitychange",
-      ]) {
-        window.addEventListener(
-          name,
-          (e) => {
-            if (
-              !e.isTrusted ||
-              (name === "visibilitychange" && document.hidden)
-            )
-              return;
-            if (
-              win.scoutEnter &&
-              e instanceof KeyboardEvent &&
-              e.key === "Enter"
-            ) {
-              win.scoutEnter = false;
-              return;
-            }
-            win.scoutTouched = true;
-          },
-          { capture: true, signal: win.scoutWatch.signal },
-        );
-      }
-    });
+    await arm(page);
     const v = await chat(page, ch);
     if (
       this.previews.get(ch) !== previous ||
@@ -238,14 +197,13 @@ export class Controller {
       view: v,
       card,
       ai,
-      expires: Date.now() + 3600000,
       busy: true,
       note: "sync",
     };
     this.grants.set(ch, g);
     this.previews.delete(ch);
     try {
-      await this.sync(g, initial);
+      await this.sync(g, initial, true);
     } catch (e) {
       if (this.grants.get(ch) === g) this.stop(ch, "review");
       throw e;
@@ -253,7 +211,7 @@ export class Controller {
       g.busy = false;
     }
   }
-  async sync(g: Grant, turns: View["turns"]) {
+  async sync(g: Grant, turns: View["turns"], assign = false) {
     this.ensure(g);
     if (!turns.length) return;
     if (turns.some((x) => !x.body || x.direction === "?"))
@@ -268,7 +226,11 @@ export class Controller {
       thread,
       at: new Date(end - turns.length + 1 + i).toISOString(),
     }));
-    const result = (await this.post("browserSync", { items, ai: g.ai })) as {
+    const result = (await this.post("browserSync", {
+      items,
+      ai: g.ai,
+      assign,
+    })) as {
       received: number;
       ai: string;
     };
@@ -276,7 +238,33 @@ export class Controller {
     g.version = crypto.randomUUID();
     g.note = result.ai === "off" ? "watch" : result.ai;
   }
-  async tick(ch: Channel) {
+  async watch(ch: Channel, options: Options) {
+    this.stop(ch);
+    const page = this.page(ch);
+    const watch = new RentalWatch(ch, page, this.post, {
+      ...options,
+      mcp: this.mcpEnabled && options.mcp,
+    });
+    this.watches.set(ch, watch);
+    try {
+      await arm(page);
+      if (this.watches.get(ch) === watch) void this.tick(ch, true);
+    } catch {
+      if (this.watches.get(ch) === watch) this.stop(ch, "login");
+      throw new Hold("login");
+    }
+  }
+  async tick(ch: Channel, force = false) {
+    const w = this.watches.get(ch);
+    if (w) {
+      try {
+        await w.poll(force);
+      } catch (e) {
+        if (this.watches.get(ch) === w)
+          this.stop(ch, e instanceof Hold ? e.message : "review");
+      }
+      return;
+    }
     const g = this.grants.get(ch);
     if (!g || g.busy) return;
     g.busy = true;

@@ -10,6 +10,17 @@ const request = z.discriminatedUnion("op", [
     site: z.enum(["zalo", "messenger", "marketplace"]),
   }),
   z.object({ op: z.literal("status") }),
+  z.object({ op: z.literal("check"), ch: channel }),
+  z.object({
+    op: z.literal("watch"),
+    ch: channel,
+    minutes: z.number().int().min(1).max(43200),
+    include: z.array(z.string().trim().min(1).max(200)),
+    exclude: z.array(z.string().trim().min(1).max(200)),
+    discover: z.boolean(),
+    ai: z.boolean(),
+    mcp: z.boolean(),
+  }),
   z.object({ op: z.literal("stop"), ch: channel.optional() }),
   z.object({ op: z.literal("preview"), ch: channel }),
   z.object({
@@ -58,6 +69,12 @@ export async function panel(
           return r.ch ? controller.stop(r.ch) : controller.stopAll();
         case "preview":
           return await controller.preview(r.ch);
+        case "watch":
+          return await controller.watch(r.ch, r);
+        case "check":
+          if (!controller.watches.has(r.ch)) throw new Hold("expired");
+          void controller.tick(r.ch, true);
+          return;
         case "handoff":
           return await controller.handoff(
             r.ch,
@@ -309,7 +326,7 @@ function render({ catalog, language }: { catalog: string; language: string }) {
     );
     button(
       box,
-      t("Hand over for 1 hour", "Передать управление на час"),
+      t("Hand over this chat", "Передать этот чат"),
       async () => {
         if (
           (!select.value && !newTitle.value.trim()) ||
@@ -333,6 +350,98 @@ function render({ catalog, language }: { catalog: string; language: string }) {
     );
     button(box, t("Cancel", "Отмена"), () => stop(ch));
     box.scrollIntoView({ block: "end" });
+  }
+  async function setup(ch: string, s: Summary) {
+    revision++;
+    box.replaceChildren();
+    add(box, "h2", ch + " · " + t("Rental inbox", "Чаты по аренде"));
+    add(
+      box,
+      "p",
+      t(
+        "The agent opens known rental threads and checks the inbox for new ones until you stop it or close the panel. Opening chats may mark them as read. Text goes to the local catalog without assigning a property.",
+        "Агент открывает известные чаты по аренде и ищет новые до остановки или закрытия панели. Сайт может отметить сообщения прочитанными. Текст сохраняется локально без привязки к дому.",
+      ),
+    );
+    const minutes = add(
+      add(box, "label", t("Minutes between scans ", "Минут между проверками ")),
+      "input",
+    );
+    minutes.type = "number";
+    minutes.min = "1";
+    minutes.max = "43200";
+    minutes.value = "5";
+    const discover = check(
+      box,
+      t(
+        "Find new chats by catalog contact names or rental terms in titles and previews (may include unrelated chats)",
+        "Искать новые чаты по именам из каталога или словам об аренде в названиях и последних репликах (возможны ложные совпадения)",
+      ),
+    );
+    discover.checked = true;
+    function names(label: string) {
+      const el = add(add(box, "label", label), "textarea");
+      el.style.cssText =
+        "display:block;width:100%;font:inherit;padding:6px;border-radius:8px";
+      el.rows = 2;
+      return () =>
+        el.value
+          .split("\n")
+          .map((v) => v.trim())
+          .filter(Boolean);
+    }
+    const include = names(
+      t(
+        "Also include these names, one per line",
+        "Также включить по имени, по одному в строке",
+      ),
+    );
+    const exclude = names(
+      t(
+        "Always skip these names, one per line",
+        "Всегда пропускать эти имена, по одному в строке",
+      ),
+    );
+    const ai =
+      s.ai &&
+      check(
+        box,
+        t(
+          "Translate latest incoming text using the configured model",
+          "Переводить последнюю входящую реплику через подключенную модель",
+        ),
+      );
+    const mcp =
+      s.mcpEnabled &&
+      check(
+        box,
+        t(
+          "Share the latest 12 visible turns of each matching chat with the MCP agent",
+          "Открыть MCP-агенту до 12 последних видимых сообщений каждого подходящего диалога",
+        ),
+      );
+    button(
+      box,
+      t("Start monitoring", "Начать наблюдение"),
+      async () => {
+        if (!minutes.value || !minutes.reportValidity()) return;
+        await ask({
+          op: "watch",
+          ch,
+          minutes: Number(minutes.value),
+          include: include(),
+          exclude: exclude(),
+          discover: discover.checked,
+          ai: ai && ai.checked,
+          mcp: mcp && mcp.checked,
+        });
+        box.replaceChildren();
+        await refresh();
+      },
+      "primary",
+    );
+    button(box, t("Cancel", "Отмена"), () => stop(ch));
+    box.scrollIntoView({ block: "start" });
   }
   async function scan() {
     const ticket = ++revision;
@@ -405,8 +514,8 @@ function render({ catalog, language }: { catalog: string; language: string }) {
       main,
       "p",
       t(
-        "Sign in yourself, open a chat and return here. Review the preview before sharing. Closing this tab ends access.",
-        "Войдите сами, откройте диалог и вернитесь сюда. Проверьте сообщения перед передачей. Закрытие панели завершает доступ.",
+        "Sign in yourself and return here. Monitor rental chats or review a specific conversation. Closing this tab ends access.",
+        "Войдите сами и вернитесь сюда. Включите наблюдение за чатами по аренде или выберите отдельный диалог. Закрытие панели завершает доступ.",
       ),
     );
     add(
@@ -419,11 +528,53 @@ function render({ catalog, language }: { catalog: string; language: string }) {
         s.mode,
     );
     for (const x of s.sessions) {
-      const section = add(main, "section", "", x.name ? "live" : ""),
+      const section = add(main, "section", "", x.name || x.watch ? "live" : ""),
         row = add(section, "div", "", "row"),
         ch = x.channel;
       add(row, "h2", ch === "zalo" ? "Zalo" : "Facebook Messenger");
-      if (x.name) {
+      if (x.watch) {
+        const w = x.watch;
+        button(
+          row,
+          t("Stop monitoring", "Остановить наблюдение"),
+          () => stop(ch),
+          "stop",
+        );
+        const when = (n: number) => new Date(n).toLocaleString();
+        add(
+          section,
+          "p",
+          (w.busy
+            ? t("Checking…", "Проверяю…")
+            : t("Next check ", "Следующая проверка ") + when(w.next)) +
+            (w.mcp ? " · MCP" : ""),
+        );
+        add(
+          section,
+          "p",
+          t("Chats checked ", "Проверено чатов ") +
+            w.checked +
+            t(" · New messages ", " · Новых сообщений ") +
+            w.received +
+            t(" · Review manually ", " · Проверить вручную ") +
+            w.review,
+        );
+        add(
+          section,
+          "small",
+          t("Interval in minutes ", "Интервал в минутах ") +
+            w.minutes +
+            (w.last
+              ? t(" · Last scan ", " · Последний обход ") + when(w.last)
+              : ""),
+        );
+        if (w.issues.length) add(section, "p", w.issues.join(" · "));
+        if (!w.busy)
+          button(section, t("Check now", "Проверить сейчас"), async () => {
+            await ask({ op: "check", ch });
+            await refresh();
+          });
+      } else if (x.name) {
         button(
           row,
           t("Take back", "Вернуть управление"),
@@ -443,9 +594,10 @@ function render({ catalog, language }: { catalog: string; language: string }) {
         add(
           section,
           "small",
-          t("Until ", "До ") +
-            new Date(x.expires!).toLocaleTimeString() +
-            t(" · Checks every 30 seconds", " · Проверка каждые 30 секунд"),
+          t(
+            "Checks every 30 seconds until stopped",
+            "Проверка каждые 30 секунд до остановки",
+          ),
         );
         const a = x.pending;
         if (a) {
@@ -474,10 +626,13 @@ function render({ catalog, language }: { catalog: string; language: string }) {
         button(buttons, t("Open tab", "Открыть вкладку"), () =>
           ask({ op: "open", site: ch }),
         );
+        button(buttons, t("Review chat", "Проверить чат"), () =>
+          preview(ch, s),
+        );
         button(
           buttons,
-          t("Review chat", "Проверить чат"),
-          () => preview(ch, s),
+          t("Monitor rentals", "Следить за арендой"),
+          () => setup(ch, s),
           "primary",
         );
         add(
