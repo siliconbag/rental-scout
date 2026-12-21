@@ -18,6 +18,8 @@ const request = z.discriminatedUnion("op", [
     include: z.array(z.string().trim().min(1).max(200)),
     exclude: z.array(z.string().trim().min(1).max(200)),
     discover: z.boolean(),
+    autoReply: z.boolean().default(false),
+    routeAI: z.boolean().default(false),
     ai: z.boolean(),
     mcp: z.boolean(),
   }),
@@ -402,6 +404,37 @@ function render({ catalog, language }: { catalog: string; language: string }) {
         "Всегда пропускать эти имена, по одному в строке",
       ),
     );
+    const auto = check(
+      box,
+      t(
+        "Send routine replies automatically in search mode",
+        "Отвечать самостоятельно на обычные сообщения в режиме поиска",
+      ),
+    );
+    auto.disabled = s.mode !== "search";
+    add(
+      box,
+      "small",
+      t(
+        "After the first scan, reply in threads linked to one eligible property or explicitly included above by exact name. Use unique names only. Replies can share bedroom and bathroom requirements and ask about availability, photos, condition and location. Viewing requests and rental terms pause the chat in Queue.",
+        "После первого обхода агент отвечает в чатах с одной подходящей карточкой или с точным именем из списка включений выше. Указывайте только уникальные имена. Агент может назвать минимум спален и санузлов, спросить о наличии, фото, состоянии и расположении. Просмотры и условия аренды попадут в «Очередь». До вашего решения чат будет на паузе.",
+      ),
+    );
+    const router =
+      s.ai &&
+      check(
+        box,
+        t(
+          "Let the configured model classify new messages using up to 12 recent turns",
+          "Разрешить подключенной модели выбирать тип ответа по переписке до 12 реплик",
+        ),
+      );
+    if (router) {
+      router.disabled = true;
+      auto.onchange = () => {
+        router.disabled = !auto.checked;
+      };
+    }
     const ai =
       s.ai &&
       check(
@@ -432,6 +465,8 @@ function render({ catalog, language }: { catalog: string; language: string }) {
           include: include(),
           exclude: exclude(),
           discover: discover.checked,
+          autoReply: auto.checked,
+          routeAI: auto.checked && router && router.checked,
           ai: ai && ai.checked,
           mcp: mcp && mcp.checked,
         });
@@ -568,6 +603,18 @@ function render({ catalog, language }: { catalog: string; language: string }) {
               ? t(" · Last scan ", " · Последний обход ") + when(w.last)
               : ""),
         );
+        if (w.autoReply)
+          add(
+            section,
+            "p",
+            t(
+              "Automatic replies enabled · Sent this session ",
+              "Автоответы включены · Отправлено за сеанс ",
+            ) +
+              w.sent +
+              t(" · Sent to Queue ", " · Передано в очередь ") +
+              w.decisions,
+          );
         if (w.issues.length) add(section, "p", w.issues.join(" · "));
         if (!w.busy)
           button(section, t("Check now", "Проверить сейчас"), async () => {

@@ -553,3 +553,184 @@ test("new channel scans cannot attach a property or share content without consen
   }
   assert.equal(history("messenger", item.thread).length, 0);
 });
+
+// Synthetic pages only. All network requests are intercepted above.
+async function brokerPage(ch: "zalo" | "messenger", key: string) {
+  const p = c.page(ch);
+  const z = ch === "zalo";
+  const list = z
+    ? '<div id="conversationList"><div anim-data-id="' +
+      key +
+      '"><div class="conv-item selected"><span class="conv-item-title__name">Sample Realtor</span></div></div></div>'
+    : '<nav><a href="/messages/t/' +
+      key +
+      '/"><span dir="auto">Sample Realtor</span></a></nav>';
+  await p.setContent(
+    list +
+      '<div role="log" aria-label="Messages with Sample Realtor"></div><div id="richInput" role="textbox" contenteditable="true" style="height:36px"></div>',
+  );
+  await p.evaluate(
+    ({ z, key }) => {
+      const w = window as any;
+      w.sent = [];
+      w.messages = [];
+      if (!z) {
+        const link = document.querySelector("nav a") as HTMLAnchorElement;
+        window.history.replaceState({}, "", link.href);
+        link.onclick = (e) => e.preventDefault();
+      }
+      w.addMessage = (body: string, own = false) => {
+        const id = String(w.messages.push(body));
+        const node = document.createElement("div");
+        node.id = "bb_msg_id_" + key + id;
+        node.setAttribute("data-message-id", id);
+        node.setAttribute("role", "row");
+        node.setAttribute("aria-label", own ? "You sent:" : "Sample Realtor:");
+        const span = document.createElement("span");
+        span.setAttribute(
+          "data-qid",
+          "x@" + id + "_" + (own ? 0 : 1) + "_" + key,
+        );
+        span.dir = "auto";
+        span.textContent = body;
+        node.append(span);
+        document.querySelector("[role=log]")!.append(node);
+      };
+      const box = document.getElementById("richInput")!;
+      box.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          w.sent.push(box.innerText);
+          w.addMessage(box.innerText, true);
+          box.innerText = "";
+        }
+      };
+      w.addMessage("Still looking?");
+    },
+    { z, key },
+  );
+  return {
+    p,
+    incoming: async (text: string) =>
+      p.evaluate((text) => (window as any).addMessage(text), text),
+    sent: () => p.evaluate(() => (window as any).sent as string[]),
+  };
+}
+test("panel auto-replies only to fresh routine turns and holds an entire chat for terms or viewings", async () => {
+  c.stopAll();
+  const { incoming, sent } = await brokerPage("zalo", "auto");
+  const { snapshot } = await import("../lib/api.ts");
+  await control.getByText("Take back all").click();
+  await control.getByText("Monitor rentals").first().click();
+  await control.locator("article textarea").first().fill("Sample Realtor");
+  const toggle = control.getByRole("checkbox", { name: /Send routine/ });
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await control.getByText("Start monitoring").click();
+  await control.getByText("Stop monitoring").waitFor();
+  const w = await idle("zalo");
+  assert.deepEqual(await sent(), []);
+  await incoming("How many bedrooms do you need?");
+  await c.tick("zalo", true);
+  assert.equal(w.sent, 1, c.notes.get("zalo"));
+  assert.match((await sent())[0], /at least 3 bedrooms/);
+  await c.tick("zalo", true);
+  await incoming("How many bedrooms do you need?");
+  await c.tick("zalo", true);
+  assert.equal((await sent()).length, 1);
+  await incoming("4 bedrooms, deposit is two months");
+  await c.tick("zalo", true);
+  const d = snapshot(tenant).decisions[0];
+  assert.equal(d.kind, "terms");
+  assert.equal(snapshot({ name: "guest", owner: false }).decisions.length, 0);
+  await incoming("4 bedrooms");
+  await c.tick("zalo", true);
+  assert.equal((await sent()).length, 1);
+  await command({ op: "resolveDecision", id: d.id }, tenant);
+  assert.equal((await sent()).length, 1);
+  await incoming("4 bedrooms");
+  await c.tick("zalo", true);
+  assert.match((await sent())[1], /photos/);
+  await incoming("Can you visit tomorrow?");
+  await incoming("4 bedrooms");
+  await c.tick("zalo", true);
+  assert.equal(snapshot(tenant).decisions[0].kind, "visit");
+  assert.match(
+    snapshot(tenant).decisions[0].incoming,
+    /visit tomorrow.*4 bedrooms/s,
+  );
+  assert.equal((await sent()).length, 2);
+  assert.equal(w.decisions, 2);
+  c.stopAll();
+});
+test("Messenger sends a verified routine reply but skips phone activity, untrusted matches and read-only mode", async () => {
+  const { p, incoming, sent } = await brokerPage("messenger", "autofb");
+  const ch = "messenger";
+  await c.watch(ch, { ...opts, autoReply: true });
+  await idle(ch);
+  await incoming("4 bedrooms");
+  await c.tick(ch, true);
+  assert.deepEqual(await sent(), []);
+  const { threadKey } = await import("../scripts/browser/sites.ts");
+  const thread = threadKey(ch, "autofb");
+  await command(
+    {
+      op: "link",
+      channel: ch,
+      thread,
+      id,
+      externalId: history(ch, thread).at(-1)!.externalId,
+    },
+    tenant,
+  );
+  await incoming("Are you still looking?");
+  await p.evaluate(() =>
+    (window as any).addMessage("Answered from phone", true),
+  );
+  await c.tick(ch, true);
+  assert.deepEqual(await sent(), []);
+  await incoming("This home is still available");
+  await c.tick(ch, true);
+  assert.equal((await sent()).length, 1, c.notes.get(ch));
+  assert.match((await sent())[0], /furnished bedrooms/);
+  assert.equal(history(ch, thread).at(-1)?.direction, "out");
+  await c.watch(ch, opts);
+  await idle(ch);
+  await incoming("Here are the photos");
+  await c.tick(ch, true);
+  assert.equal((await sent()).length, 1);
+  c.stopAll();
+});
+test("live message change between planning and claim prevents an automatic send", async () => {
+  const ch = "zalo";
+  const { incoming, sent, p } = await brokerPage(ch, "race");
+  const post = c.post;
+  let intercepted = false;
+  c.post = async (op, data) => {
+    const result = await post(op, data);
+    if (op === "browserPlanReply" && result) {
+      intercepted = true;
+      await incoming("Wait, can we agree a deposit?");
+    }
+    return result;
+  };
+  try {
+    await c.watch(ch, {
+      ...opts,
+      autoReply: true,
+      include: ["Sample Realtor"],
+    });
+    await idle(ch);
+    await incoming("Here are the photos");
+    await c.tick(ch, true);
+    assert.ok(intercepted);
+    assert.deepEqual(await sent(), []);
+    assert.equal(await p.getByRole("textbox").innerText(), "");
+    await c.tick(ch, true);
+    assert.deepEqual(await sent(), []);
+    assert.equal(c.watches.get(ch)?.decisions, 1);
+  } finally {
+    c.stopAll();
+    c.post = post;
+  }
+});

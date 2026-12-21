@@ -46,7 +46,7 @@ npm run browser:install
 npm run browser
 ```
 
-Sign in on the site, return to the panel, choose **Monitor rentals**, review exclusions and click **Start monitoring**. By default the agent checks known rental chats and discovers new ones five minutes after each scan. Keep the browser open. **Take back all** stops monitoring. Each send needs your confirmation. See [browser and MCP setup](docs/browser.md).
+Sign in on the site, return to the panel, choose **Monitor rentals**, review exclusions and click **Start monitoring**. By default the agent checks known rental chats and discovers new ones five minutes after each scan. Keep the browser open. **Take back all** stops monitoring. In search mode you can enable **Send routine replies automatically**. Viewing requests and rental terms go to Queue for your decision. See [browser and MCP setup](docs/browser.md).
 
 ## Set up a search
 

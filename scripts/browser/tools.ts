@@ -6,7 +6,7 @@ import type { Channel } from "./sites.ts";
 export function browserAgent(c: Controller) {
   const server = new McpServer({
     name: "rental-scout-browser",
-    version: "0.3.0",
+    version: "0.4.0",
   });
   const channel = z.enum(["zalo", "messenger"]);
   const unavailable = {

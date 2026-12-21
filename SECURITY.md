@@ -2,6 +2,8 @@
 
 ## English
 
+- Routine replies are a separate per-session browser permission. Check exact names, aliases and linked properties first. A shared display name may address the wrong person. Revoke in the panel. Disabling the bridge does not stop browser replies.
+
 - [Browser handoff](docs/browser.md) runs a separate local Chromium profile. Exclude `.local/private-browser` from backups and shared drives. Protect it like an active login. MCP access requires explicit sharing and ends with the grant. Run only one browser session and one transport per conversation.
 
 - Run on a trusted single-user machine. Keep the loopback binding and existing Host checks. Set `SCOUT_PASSWORD` for owner and optionally `SCOUT_USERS` to a JSON object mapping household aliases to unique passwords. With no owner password the local interface grants owner privileges. For remote use, prefer an authenticated tunnel to localhost. Never expose this service directly to the Internet.
@@ -10,6 +12,8 @@
 - Stop both services after unexpected activity, revoke the affected credentials, preserve private audit records and reconcile the last send or calendar write before resuming. Report issues privately to the maintainer with synthetic reproduction steps. Never include credentials, raw logs, screenshots or private URLs in a report.
 
 ## Русский
+
+- Автоответы требуют отдельного разрешения в панели браузера на каждый сеанс. Проверьте имена и привязки к домам. Совпадение имен может привести к ошибке в выборе адресата. Для отзыва доступа остановите наблюдение в панели. Отключение шлюза не останавливает браузерные ответы.
 
 - [Управление браузером](docs/browser.ru.md) использует отдельный локальный профиль Chromium. Исключите `.local/private-browser` из резервных копий и общих дисков. Защитите его как активную сессию. Доступ MCP требует отдельного согласия и завершается вместе с передачей. Для каждого диалога используйте только один сеанс и один способ подключения.
 

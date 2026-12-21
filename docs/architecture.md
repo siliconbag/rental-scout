@@ -25,6 +25,9 @@ flowchart LR
   LH -->|Scoped import and approval| API
   LH -->|Recurring checks / Обход| R[Rental threads / Чаты по аренде]
   R -->|New turns / Новые реплики| API
+  API -->|Opt in / По разрешению| RP[Routine replies / Автоответы]
+  RP -->|Terms or visit / Условия или просмотр| UI
+  RP -->|Checked template / Проверенная фраза| LH
   MCP[Optional MCP client] -->|List, read, draft, release| LH
   API -. optional .-> Maps[Places / Routes / Sheets]
   G -. confirmed .-> C[Calendar]

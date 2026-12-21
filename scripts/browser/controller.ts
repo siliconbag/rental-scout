@@ -1,3 +1,4 @@
+import { sendVerified } from "./send.ts";
 import { arm } from "./arm.ts";
 import { RentalWatch, type Options } from "./watch.ts";
 import type { BrowserContext, Page } from "playwright";
@@ -297,54 +298,23 @@ export class Controller {
       )?.pending;
       if (!a || a.id !== id || a.body !== exact) throw new Hold("changed");
       const { id: actionId, ...scope } = a;
-      const verify = async (draft = "") => {
-        this.ensure(g);
-        const current = await chat(g.page, ch);
-        if (compare(g.view, current, draft).length) throw new Hold("changed");
-        this.ensure(g);
-      };
-      await verify();
-      claimed = true;
-      const ok = (await this.post("browserClaim", { id: actionId, scope })) as {
-        body: string;
-      };
-      if (ok.body !== exact) throw new Hold("changed");
-      await verify();
-      const input = g.page.locator(g.view.editor).filter({ visible: true });
-      await input.fill(exact, { timeout: 2500 });
-      await verify(exact);
-      await input.evaluate((el) => {
-        const w = window as Window & {
-          scoutEnter?: boolean;
-          scoutTouched?: boolean;
-        };
-        if (w.scoutTouched || document.activeElement !== el)
-          throw Error("editor changed");
-        w.scoutEnter = true;
-      });
-      this.ensure(g);
-      await g.page.keyboard.press("Enter");
-      for (let i = 0; i < 12; i++) {
-        await new Promise((r) => setTimeout(r, 450));
-        this.ensure(g);
-        const next = await chat(g.page, ch);
-        if (next.draft) continue;
-        const delta = compare(g.view, next);
-        if (!delta.length) continue;
-        if (
-          delta.length !== 1 ||
-          delta[0].body !== exact ||
-          delta[0].direction !== "out"
-        )
-          break;
-        await this.post("receipt", { id: a.id, receipt: delta[0].externalId });
-        g.view = next;
-        g.shared = [...g.shared, ...delta].slice(-12);
-        g.version = crypto.randomUUID();
-        g.note = "sent";
-        return;
-      }
-      throw new Hold("uncertain");
+      const { next, delta } = await sendVerified(
+        g.page,
+        g.view,
+        exact,
+        () => this.ensure(g),
+        async () => {
+          claimed = true;
+          return (await this.post("browserClaim", { id: actionId, scope })) as {
+            body: string;
+          };
+        },
+        (receipt) => this.post("receipt", { id: a.id, receipt }),
+      );
+      g.view = next;
+      g.shared = [...g.shared, ...delta].slice(-12);
+      g.version = crypto.randomUUID();
+      g.note = "sent";
     } catch (e) {
       const reason = claimed
         ? "uncertain"

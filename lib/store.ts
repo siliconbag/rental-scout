@@ -24,6 +24,9 @@ export function db() {
  CREATE TABLE IF NOT EXISTS votes(card TEXT, voter TEXT, phase TEXT, choice INTEGER, PRIMARY KEY(card,voter,phase));
  CREATE TABLE IF NOT EXISTS comments(card TEXT, author TEXT, body TEXT, at TEXT);
  CREATE TABLE IF NOT EXISTS messages(channel TEXT,thread TEXT,externalId TEXT,agent TEXT,at TEXT,direction TEXT,body TEXT,card TEXT,translation TEXT, PRIMARY KEY(channel,thread,externalId));
+ CREATE TABLE IF NOT EXISTS replies(
+ id TEXT PRIMARY KEY,channel TEXT,thread TEXT,head TEXT,agent TEXT,kind TEXT,body TEXT,
+ phase TEXT,scope TEXT,at TEXT,incoming TEXT,receipt TEXT,UNIQUE(channel,thread,head));
  CREATE TABLE IF NOT EXISTS actions(id TEXT PRIMARY KEY,kind TEXT,card TEXT,rev INTEGER,payload TEXT,state TEXT,at TEXT,receipt TEXT);
  CREATE TABLE IF NOT EXISTS events(at TEXT,kind TEXT,ref TEXT,detail TEXT);
  CREATE TABLE IF NOT EXISTS state(name TEXT PRIMARY KEY,value TEXT);

@@ -1,3 +1,4 @@
+import { decisions, planReply, claimReply, finishReply } from "./replies.ts";
 import { z } from "zod/v4";
 import {
   key,
@@ -99,6 +100,7 @@ export function snapshot(user: User) {
         )
       : [],
     actions: user.owner ? actions() : [],
+    decisions: user.owner ? decisions() : [],
     events: user.owner
       ? rows<{ at: string; kind: string; ref: string; detail: string }>(
           "SELECT * FROM events ORDER BY rowid DESC LIMIT 50",
@@ -256,6 +258,14 @@ export async function command(raw: unknown, user: User) {
         head,
       );
     }
+    case "browserPlanReply":
+      return planReply(data.scope, c);
+    case "browserClaimReply":
+      return claimReply(id(), data.scope, c);
+    case "browserReceipt":
+      return finishReply(id(), note.parse(data.receipt));
+    case "resolveDecision":
+      return finishReply(id());
     case "browserRoster": {
       const channel = z.enum(["zalo", "messenger"]).parse(data.channel);
       if (c.mode === "paused" || !c.channels.includes(channel))

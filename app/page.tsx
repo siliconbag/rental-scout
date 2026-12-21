@@ -154,6 +154,7 @@ export default function Workspace() {
     prices,
     comments,
     actions,
+    decisions,
     messages,
     events,
   } = data;
@@ -247,7 +248,8 @@ export default function Workspace() {
             <small>
               {groups[k]?.length ??
                 (k === "Queue"
-                  ? actions.filter((a) => a.state === "draft").length
+                  ? decisions.length +
+                    actions.filter((a) => a.state === "draft").length
                   : "")}
             </small>
           </button>
@@ -566,7 +568,61 @@ export default function Workspace() {
       )}
       {view === "Queue" && (
         <div className="stack">
-          {actions.length === 0 && (
+          {decisions.map((d) => {
+            const uncertain = d.phase === "sending";
+            return (
+              <article className="panel" key={d.id}>
+                <small>
+                  {date(d.at)} · {d.channel} · {d.agent}
+                </small>
+                <h2>
+                  {uncertain
+                    ? t(
+                        "Check delivery before resuming",
+                        "Проверьте доставку перед продолжением",
+                      )
+                    : d.kind === "visit"
+                      ? t("Viewing request", "Согласовать просмотр")
+                      : t("Rental terms", "Согласовать условия аренды")}
+                </h2>
+                <p>{d.incoming}</p>
+                {d.translation && <p>{d.translation}</p>}
+                {uncertain && <p>{d.body}</p>}
+                <p>
+                  {t(
+                    "Automatic replies paused for this conversation.",
+                    "Автоответы в этом чате приостановлены.",
+                  )}
+                </p>
+                <div className="line">
+                  <button
+                    onClick={() => {
+                      setThread(JSON.stringify([d.channel, d.thread]));
+                      select("Inbox");
+                    }}
+                  >
+                    {t("Open conversation", "Открыть диалог")}
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          t(
+                            "Handled this on the site? Resume on future messages without sending anything now?",
+                            "Вопрос решен на сайте? Возобновить автоответы на будущие сообщения? Сейчас ничего не отправится.",
+                          ),
+                        )
+                      )
+                        send("resolveDecision", { id: d.id });
+                    }}
+                  >
+                    {t("Mark handled", "Вопрос решен")}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+          {actions.length === 0 && !decisions.length && (
             <p>{t("No requests yet", "Заявок пока нет")}</p>
           )}
           {actions.map((a) => (

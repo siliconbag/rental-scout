@@ -1,3 +1,4 @@
+import { sendVerified } from "./send.ts";
 import type { Page } from "playwright";
 import type { Post } from "./controller.ts";
 import { chat, Hold, threadKey, type Channel, type View } from "./sites.ts";
@@ -10,6 +11,8 @@ export type Options = {
   exclude: string[];
   mcp: boolean;
   ai: boolean;
+  autoReply?: boolean;
+  routeAI?: boolean;
 };
 type Head = Pick<View, "thread" | "agent" | "head"> & {
   body: string;
@@ -176,6 +179,9 @@ export class RentalWatch {
   next = 0;
   last = 0;
   checked = 0;
+  private observed = new Set<string>();
+  sent = 0;
+  decisions = 0;
   received = 0;
   review = 0;
   issues = new Set<string>();
@@ -197,6 +203,9 @@ export class RentalWatch {
     return {
       minutes,
       mcp,
+      autoReply: this.options.autoReply,
+      sent: this.sent,
+      decisions: this.decisions,
       busy: this.busy,
       next: this.next,
       last: this.last,
@@ -231,7 +240,8 @@ export class RentalWatch {
     throw new Hold("changed");
   }
   private async record(v: View, old?: Head) {
-    const { thread, agent, head, channel } = v;
+    const { thread, agent, channel } = v;
+    let head = v.head;
     const i = old ? v.turns.findIndex((t) => t.externalId === old.head) : -1;
     if (
       old &&
@@ -247,6 +257,7 @@ export class RentalWatch {
     if (!usable(v.turns.at(-1)!)) throw new Hold("ambiguous");
     const fresh = turns.filter(usable);
     if (fresh.length !== turns.length) this.review++;
+    let received = 0;
     const start = Date.now() - fresh.length;
     for (let offset = 0; offset < fresh.length; offset += 12) {
       this.ensure();
@@ -263,9 +274,55 @@ export class RentalWatch {
         ai: this.options.ai && offset + 12 >= fresh.length,
       })) as { received: number; ai: string };
       this.received += result.received;
+      received += result.received;
       if (result.ai === "review") this.review++;
     }
     this.ensure();
+    // Baseline every chat once per grant. Never answer an inbox backlog,
+    // an incomplete chunk, a missing cursor or a turn answered from a phone.
+    if (
+      this.options.autoReply &&
+      old &&
+      i >= 0 &&
+      this.observed.has(thread) &&
+      received > 0 &&
+      received === turns.length &&
+      turns.at(-1)?.direction === "in"
+    ) {
+      const scope = {
+        channel,
+        thread,
+        agent,
+        head,
+        since: old.head,
+        included: this.options.include.some((n) => n.trim() === agent),
+        model: !!this.options.routeAI,
+      };
+      const plan = (await this.post("browserPlanReply", { scope })) as
+        { id: string; phase: string; body: string } | undefined;
+      this.ensure();
+      if (plan?.phase === "review") {
+        this.decisions++;
+        this.review++;
+      } else if (plan?.phase === "ready" && plan.body) {
+        const { next } = await sendVerified(
+          this.page,
+          v,
+          plan.body,
+          () => this.ensure(),
+          async () =>
+            (await this.post("browserClaimReply", { id: plan.id, scope })) as {
+              body: string;
+            },
+          (receipt) => this.post("browserReceipt", { id: plan.id, receipt }),
+        );
+        this.ensure();
+        v = next;
+        head = next.head;
+        this.sent++;
+      }
+    }
+    this.observed.add(thread);
     if (this.options.mcp) {
       const shared = v.turns.slice(-12).filter(usable);
       const prior = this.entries.get(thread);
