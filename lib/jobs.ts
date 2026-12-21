@@ -74,7 +74,9 @@ export async function cycle(c: Config) {
         return { received: fresh.length };
       });
     if (process.env.SCOUT_SEND === "true")
-      for (const a of actions().filter((a) => a.state === "approved"))
+      for (const a of actions().filter(
+        (a) => a.state === "approved" && !a.payload.thread.startsWith("web:"),
+      ))
         await job("send-" + a.id, async () => {
           await dispatch(a.id, c);
           return "sent";

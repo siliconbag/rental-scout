@@ -1,7 +1,7 @@
 {
   "name": "rental-scout",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -15,7 +15,10 @@
     "check": "tsc --noEmit --incremental false",
     "privacy": "node scripts/privacy.mjs",
     "format": "prettier --write app lib integrations scripts tests",
-    "verify": "npm run privacy && npm run check && npm test && npm run build && docker compose config --quiet"
+    "verify": "npm run privacy && npm run check && npm test && npm run build && docker compose config --quiet",
+    "browser": "node scripts/browser.mjs",
+    "browser:install": "playwright install chromium",
+    "test:browser": "node --test tests/browser.e2e.ts"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -25,9 +28,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "playwright": "1.66.1",
     "prettier": "3.10.3",
     "typescript": "5.9.3"
   }

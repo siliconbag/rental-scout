@@ -443,6 +443,27 @@ export default function Workspace() {
         ))}
       {view === "Inbox" && (
         <div className="stack">
+          <details className="panel">
+            <summary>
+              {t(
+                "Connect Zalo or Facebook in a browser",
+                "Подключить Zalo или Facebook через браузер",
+              )}
+            </summary>
+            <p>
+              {t(
+                "Run these commands in the project folder on your computer. The first two install the local browser tools.",
+                "Выполните команды из папки проекта на компьютере. Первые две устанавливают инструменты браузера.",
+              )}
+            </p>
+            <pre>{"npm ci\nnpm run browser:install\nnpm run browser"}</pre>
+            <p>
+              {t(
+                "Sign in on the site yourself. Return to the control tab to review one conversation, choose a property and hand over access. Use Take back all to stop.",
+                "Войдите на сайте самостоятельно. Вернитесь в панель управления, проверьте диалог, выберите дом и передайте доступ. Чтобы остановить работу, нажмите «Вернуть все управление».",
+              )}
+            </p>
+          </details>
           <select
             value={thread}
             onChange={(e) => {
@@ -588,11 +609,21 @@ export default function Workspace() {
                     {t("Revoke", "Отозвать")}
                   </button>
                 )}
-                {a.state === "approved" && (
-                  <button onClick={() => send("dispatch", { id: a.id })}>
-                    {t("Send via bridge", "Отправить через адаптер")}
-                  </button>
-                )}
+                {a.state === "approved" &&
+                  a.payload.thread.startsWith("web:") && (
+                    <p>
+                      {t(
+                        "Finish in the browser handoff panel.",
+                        "Завершите отправку в окне управления браузером.",
+                      )}
+                    </p>
+                  )}
+                {a.state === "approved" &&
+                  !a.payload.thread.startsWith("web:") && (
+                    <button onClick={() => send("dispatch", { id: a.id })}>
+                      {t("Send via bridge", "Отправить через адаптер")}
+                    </button>
+                  )}
                 {["sending", "uncertain", "approved"].includes(a.state) && (
                   <button
                     onClick={() => {

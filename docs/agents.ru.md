@@ -1,6 +1,6 @@
 # Руководство для агентов
 
-[English](agents.md) · [Архитектура](architecture.md) · [Промпты](../agents)
+[English](agents.md) · [Архитектура](architecture.md) · [Промпты](../agents) · [Браузер и MCP](browser.ru.md)
 
 ## Распределение работы
 

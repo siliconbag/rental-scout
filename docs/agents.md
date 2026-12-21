@@ -1,6 +1,6 @@
 # Agent handbook
 
-[Русский](agents.ru.md) · [Architecture](architecture.md) · [Prompts](../agents)
+[Русский](agents.ru.md) · [Architecture](architecture.md) · [Prompts](../agents) · [Browser and MCP](browser.md)
 
 ## Division of work
 

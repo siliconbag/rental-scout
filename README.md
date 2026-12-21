@@ -30,13 +30,23 @@ Refresh the catalog. Five offers are active and one is over budget. Two offers s
 
 | Area | Included | Optional connection |
 | --- | --- | --- |
-| Discovery | JSON files and feeds, static JSON-LD, published contact extraction, price timeline and drops | Nhà Tốt/Chợ Tốt adapter, Facebook Marketplace export or authorized gateway |
+| Discovery | JSON files and feeds, static JSON-LD, published contact extraction, price timeline and drops | Nhà Tốt/Chợ Tốt adapter, Facebook Marketplace via browser, files or gateway |
 | Review | Hard exclusions, reserve for missing facts, recent arrivals, duplicate pairs, media gallery, comments and separate photo/visit votes | Vision analysis on sampled frames, map tiles, Google Places |
-| Conversations | Thread history, property links, incoming media references, draft approval, delivery reconciliation | Zalo and Messenger files or gateway, translation and suggested replies |
+| Conversations | Thread history, property links, incoming media references, draft approval, delivery reconciliation | Zalo and Messenger via browser, files or gateway, translation and suggested replies |
 | Trips | Exact-pin route estimates, buffers and local conflicts | Google Routes, Calendar FreeBusy, confirmed private events |
 | Operations | Web UI in English/Russian, periodic worker, history, JSON CLI and restricted agent tools | Google Sheets export, compatible AI endpoint |
 
-Live messaging needs an authorized transport supplied by the operator. No personal browser session or login bot is included. The scheduler starts immediately with no enabled feeds in the default profile. Automated delivery, calendar writes and spreadsheet writes each have separate switches. Models cannot approve their own actions.
+## Sign in with a browser
+
+Use Zalo, Facebook Messenger and Marketplace without a gateway. Start the catalog, then run these commands on your desktop with Node 24.
+
+```sh
+npm ci
+npm run browser:install
+npm run browser
+```
+
+Sign in on the site, review the intended conversation, choose or create a listing and select **Hand over for 1 hour**. Revoke at any time. Each send needs your confirmation. To use your own AI client see [browser and MCP setup](docs/browser.md). A separate gateway remains available for API-based background integrations.
 
 ## Set up a search
 

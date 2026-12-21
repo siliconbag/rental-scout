@@ -1,6 +1,6 @@
 # Руководство пользователя
 
-[English](guide.md) · [Запуск](../README.ru.md) · [Интеграции](integrations.ru.md)
+[English](guide.md) · [Запуск](../README.ru.md) · [Интеграции](integrations.ru.md) · [Браузер и MCP](browser.ru.md)
 
 ## Первый поиск
 

@@ -315,6 +315,7 @@ export async function dispatch(id: string, c: Config) {
     p = a.payload;
   if (a.state !== "approved" || Date.now() - Date.parse(a.at) > 3600000)
     throw Error("expired or unapproved");
+  if (p.thread.startsWith("web:")) throw Error("browser only");
   validate(p, c, id);
   await free(p, c);
   const check = await bridge("preflight", {
@@ -432,4 +433,45 @@ export async function confirm(id: string, c: Config) {
     event("check-calendar", id);
     throw err;
   }
+}
+
+// A browser delivery is claimed once, after a second explicit confirmation
+// in the local panel. A crash leaves it in "sending" for manual reconciliation.
+export async function claimBrowser(id: string, raw: unknown, c: Config) {
+  const scope = z
+    .object({
+      channel: z.enum(["zalo", "messenger"]),
+      thread: z.string().startsWith("web:"),
+      agent: z.string(),
+      card: key,
+      head: z.string().min(1),
+      body: z.string(),
+    })
+    .strict()
+    .parse(raw);
+  const a = action(id),
+    p = a.payload;
+  function check() {
+    if (
+      a.state !== "approved" ||
+      Date.now() - Date.parse(a.at) > 3600000 ||
+      Object.entries(scope).some(([k, v]) => p[k as keyof typeof scope] !== v)
+    )
+      throw Error("expired or unapproved");
+    validate(p, c, id);
+  }
+  check();
+  await free(p, c);
+  transaction(() => {
+    check();
+    if (
+      !run(
+        "UPDATE actions SET state='sending' WHERE id=? AND state='approved'",
+        id,
+      )
+    )
+      throw Error("claimed");
+    event("browser-claim", id);
+  });
+  return { body: p.body };
 }

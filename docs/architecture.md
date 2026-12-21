@@ -20,7 +20,10 @@ flowchart LR
   API --> G
   W --> G
   G <--> DB
-  G -. authorized .-> B[Messaging gateway]
+  G -. authorized .-> B[Optional messaging gateway]
+  U --> LH[Local Chromium / Браузер]
+  LH -->|Scoped import and approval| API
+  MCP[Optional MCP client] -->|Read, draft, release| LH
   API -. optional .-> Maps[Places / Routes / Sheets]
   G -. confirmed .-> C[Calendar]
 ```

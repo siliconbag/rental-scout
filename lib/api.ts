@@ -1,7 +1,17 @@
 import { z } from "zod/v4";
-import { key, point, now, config, missing, listing, message } from "./model.ts";
+import {
+  key,
+  point,
+  now,
+  config,
+  missing,
+  reasons as exclusionReasons,
+  listing,
+  message,
+} from "./model.ts";
 import {
   ranked,
+  cards,
   rows,
   run,
   ingest,
@@ -10,8 +20,10 @@ import {
   event,
   transaction,
   randomUUID,
+  digest,
 } from "./store.ts";
 import {
+  claimBrowser,
   approve,
   actions,
   cancel,
@@ -208,6 +220,138 @@ export async function command(raw: unknown, user: User) {
         event("linked", l.id);
       });
     }
+    case "browserNew": {
+      if (c.mode !== "search") throw Error("policy");
+      const externalId = randomUUID();
+      ingest(
+        "browser",
+        [
+          {
+            externalId,
+            title: note.parse(data.title),
+            contact: note.parse(data.agent),
+          },
+        ],
+        c,
+      );
+      return digest(JSON.stringify(["browser", externalId])).slice(0, 20);
+    }
+    case "browserDraft": {
+      const draft = z
+        .object({
+          thread: z.string().startsWith("web:"),
+          head: note,
+          card: key,
+          agent: note,
+          channel: z.enum(["messenger", "zalo"]),
+          body: note,
+        })
+        .strict()
+        .parse(data.payload);
+      const { head, ...p } = draft;
+      return propose(
+        { ...p, kind: "question", revision: card(p.card).revision },
+        c,
+        head,
+      );
+    }
+    case "browserStatus": {
+      return {
+        language: c.language,
+        mode: c.mode,
+        channels: c.channels,
+        ai: !!(process.env.SCOUT_MODEL && process.env.SCOUT_AI_URL),
+        cards: cards().map((l) => ({
+          title: l.title,
+          id: l.id,
+          viewed: l.viewed,
+          archived: l.archived || exclusionReasons(l, c).length > 0,
+        })),
+        approved: actions()
+          .filter(
+            (a) =>
+              a.state === "approved" &&
+              a.payload.thread.startsWith("web:") &&
+              Date.now() - Date.parse(a.at) <= 3600000,
+          )
+          .map(
+            ({
+              id,
+              payload: { agent, channel, thread, head, card, body },
+            }) => ({ id, agent, channel, thread, head, card, body }),
+          ),
+      };
+    }
+    case "browserClaim":
+      return claimBrowser(id(), data.scope, c);
+    case "browserSync": {
+      if (c.mode === "paused") throw Error("policy");
+      const batch = message.array().min(1).max(12).parse(data.items);
+      const last = batch.at(-1)!;
+      if (
+        !["zalo", "messenger"].includes(last.channel) ||
+        !c.channels.includes(last.channel) ||
+        !last.thread.startsWith("web:") ||
+        !last.card ||
+        batch.some(
+          (x) =>
+            x.card !== last.card ||
+            x.thread !== last.thread ||
+            x.channel !== last.channel ||
+            x.agent !== last.agent ||
+            x.media,
+        )
+      )
+        throw Error("policy");
+      for (const m of batch) {
+        const old = rows<{
+          card: string;
+          agent: string;
+          direction: string;
+          body: string;
+        }>(
+          "SELECT card,agent,direction,body FROM messages WHERE channel=? AND thread=? AND externalId=?",
+          m.channel,
+          m.thread,
+          m.externalId,
+        )[0];
+        if (
+          old &&
+          (old.card !== m.card ||
+            old.agent !== m.agent ||
+            old.direction !== m.direction ||
+            old.body !== m.body)
+        )
+          throw Error("thread changed");
+      }
+      const fresh = receive(batch);
+      let ai = "off";
+      if (
+        data.ai === true &&
+        process.env.SCOUT_MODEL &&
+        fresh.some((x) => x.externalId === last.externalId) &&
+        last.direction === "in"
+      ) {
+        try {
+          await translate(last, c);
+          ai = "translated";
+          if (c.mode === "search") {
+            await suggest(last, c);
+            ai = "draft";
+          }
+        } catch {
+          ai = "review";
+        }
+      }
+      return { received: fresh.length, ai };
+    }
+    case "browserMarket":
+      if (c.mode !== "search") throw Error("policy");
+      return ingest(
+        "marketplace",
+        listing.array().min(1).max(50).parse(data.items),
+        c,
+      );
     case "draft":
       return propose(data.payload, c);
     case "approve":

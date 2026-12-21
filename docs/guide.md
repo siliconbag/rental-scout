@@ -1,6 +1,6 @@
 # Operator guide
 
-[Русский](guide.ru.md) · [Start](../README.md) · [Integrations](integrations.md)
+[Русский](guide.ru.md) · [Start](../README.md) · [Integrations](integrations.md) · [Browser and MCP](browser.md)
 
 ## First search
 

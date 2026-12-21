@@ -1,6 +1,6 @@
 # Adapters and permissions
 
-[Русский](integrations.ru.md) · [Operator guide](guide.md) · [Schemas](../lib/model.ts)
+[Русский](integrations.ru.md) · [Operator guide](guide.md) · [Schemas](../lib/model.ts) · [Browser and MCP](browser.md)
 
 ## Listing sources
 
@@ -46,7 +46,7 @@ The channel files can contain normalized arrays as in [messages.json](../example
 
 ## Live gateway
 
-A gateway is an operator-supplied service with permission to access the selected inbox. No universal session for personal accounts is bundled. With no approved API, retain file import and manual delivery. Configure `SCOUT_BRIDGE_URL` and `SCOUT_BRIDGE_TOKEN` in the private environment. This switches **all** enabled inboxes from files to the gateway. Use HTTPS or isolated local networking, JSON POST and Bearer authentication. A container's localhost is the container itself.
+A gateway is an operator-supplied service with permission to access the selected inbox. No universal session for personal accounts is bundled. For an interactive session use the local browser mode. Configure `SCOUT_BRIDGE_URL` and `SCOUT_BRIDGE_TOKEN` in the private environment. This switches **all** enabled inboxes from files to the gateway. Use HTTPS or isolated local networking, JSON POST and Bearer authentication. A container's localhost is the container itself.
 
 | POST | Request | Response |
 | --- | --- | --- |
