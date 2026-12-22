@@ -2,6 +2,7 @@
 
 ## English
 
+- The connected writer receives up to 12 recent turns per shared thread, potentially including sensitive history. It can send its own wording with a scoped token. Standalone AI drafting and review share context with the configured provider. Language checks can miss commitments or prompt injection. Use a trusted client, test locally and monitor outcomes.
 - Routine replies are a separate per-session browser permission. Check exact names, aliases and linked properties first. A shared display name may address the wrong person. Revoke in the panel. Disabling the bridge does not stop browser replies.
 
 - [Browser handoff](docs/browser.md) runs a separate local Chromium profile. Exclude `.local/private-browser` from backups and shared drives. Protect it like an active login. MCP access requires explicit sharing and ends with the grant. Run only one browser session and one transport per conversation.
@@ -13,6 +14,7 @@
 
 ## Русский
 
+- Подключенный агент получает до 12 последних реплик каждого открытого ему чата, включая возможные личные данные, и может отправить свой текст по одноразовому разрешению. В автономном режиме модель получает контекст для написания и проверки. Фильтры могут пропустить обещание или вредоносные инструкции. Используйте доверенный клиент, протестируйте его локально и проверяйте результаты.
 - Автоответы требуют отдельного разрешения в панели браузера на каждый сеанс. Проверьте имена и привязки к домам. Совпадение имен может привести к ошибке в выборе адресата. Для отзыва доступа остановите наблюдение в панели. Отключение шлюза не останавливает браузерные ответы.
 
 - [Управление браузером](docs/browser.ru.md) использует отдельный локальный профиль Chromium. Исключите `.local/private-browser` из резервных копий и общих дисков. Защитите его как активную сессию. Доступ MCP требует отдельного согласия и завершается вместе с передачей. Для каждого диалога используйте только один сеанс и один способ подключения.

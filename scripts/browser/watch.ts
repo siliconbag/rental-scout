@@ -12,7 +12,8 @@ export type Options = {
   mcp: boolean;
   ai: boolean;
   autoReply?: boolean;
-  routeAI?: boolean;
+  composeAI?: boolean;
+  agentReplies?: boolean;
 };
 type Head = Pick<View, "thread" | "agent" | "head"> & {
   body: string;
@@ -20,7 +21,10 @@ type Head = Pick<View, "thread" | "agent" | "head"> & {
   card: string | null;
 };
 type Roster = { threads: Head[]; blocked: string[]; contacts: string[] };
+type Plan = { id: string; body: string; phase: "review" | "ready" };
+type Delegation = { phase: "delegate"; binding: string; facts: object };
 type Entry = {
+  pending?: { token: string; scope: object; binding: string; facts: object };
   version: string;
   shared: View["turns"];
   view: Pick<View, "thread" | "agent" | "head">;
@@ -204,6 +208,8 @@ export class RentalWatch {
       minutes,
       mcp,
       autoReply: this.options.autoReply,
+      composeAI: this.options.composeAI,
+      agentReplies: this.options.agentReplies,
       sent: this.sent,
       decisions: this.decisions,
       busy: this.busy,
@@ -278,6 +284,7 @@ export class RentalWatch {
       if (result.ai === "review") this.review++;
     }
     this.ensure();
+    let pending: Entry["pending"];
     // Baseline every chat once per grant. Never answer an inbox backlog,
     // an incomplete chunk, a missing cursor or a turn answered from a phone.
     if (
@@ -296,30 +303,32 @@ export class RentalWatch {
         head,
         since: old.head,
         included: this.options.include.some((n) => n.trim() === agent),
-        model: !!this.options.routeAI,
+        model: this.options.agentReplies
+          ? "agent"
+          : this.options.composeAI
+            ? "compose"
+            : false,
       };
       const plan = (await this.post("browserPlanReply", { scope })) as
-        { id: string; phase: string; body: string } | undefined;
+        Plan | Delegation | undefined;
       this.ensure();
-      if (plan?.phase === "review") {
+      if (
+        plan?.phase === "delegate" &&
+        this.options.agentReplies &&
+        turns.length <= 12
+      ) {
+        pending = {
+          token: crypto.randomUUID(),
+          scope,
+          binding: plan.binding,
+          facts: plan.facts,
+        };
+      } else if (plan?.phase === "review") {
         this.decisions++;
         this.review++;
       } else if (plan?.phase === "ready" && plan.body) {
-        const { next } = await sendVerified(
-          this.page,
-          v,
-          plan.body,
-          () => this.ensure(),
-          async () =>
-            (await this.post("browserClaimReply", { id: plan.id, scope })) as {
-              body: string;
-            },
-          (receipt) => this.post("browserReceipt", { id: plan.id, receipt }),
-        );
-        this.ensure();
-        v = next;
-        head = next.head;
-        this.sent++;
+        v = await this.deliver(v, plan, scope);
+        head = v.head;
       }
     }
     this.observed.add(thread);
@@ -336,11 +345,104 @@ export class RentalWatch {
       this.entries.set(thread, {
         shared,
         version,
+        pending:
+          pending || (version === prior?.version ? prior.pending : undefined),
         view: { thread, agent, head },
         card,
       });
     }
     this.checked++;
+  }
+  private async deliver(v: View, plan: Plan, scope: object) {
+    const { next } = await sendVerified(
+      this.page,
+      v,
+      plan.body,
+      () => this.ensure(),
+      async () =>
+        (await this.post("browserClaimReply", { id: plan.id, scope })) as {
+          body: string;
+        },
+      (receipt) => this.post("browserReceipt", { id: plan.id, receipt }),
+    );
+    this.ensure();
+
+    this.sent++;
+    return next;
+  }
+  async answer(thread: string, token: string, proposal: object) {
+    if (
+      !this.options.agentReplies ||
+      !this.options.mcp ||
+      !this.options.autoReply ||
+      this.busy
+    )
+      throw new Hold("policy");
+    const e = (await this.sharedEntries())?.get(thread);
+    this.ensure();
+    if (
+      !e?.pending ||
+      this.busy ||
+      e.pending.token !== token ||
+      this.entries.get(thread) !== e
+    )
+      throw new Hold("changed");
+    this.busy = true;
+    try {
+      const { scope, binding } = e.pending;
+      // Resolve from the service list again. The client never supplies a URL or selector.
+      for await (const rows of this.inbox()) {
+        const row = rows.find(
+          (x) =>
+            threadKey(this.channel, x.id) === thread && x.name === e.view.agent,
+        );
+        if (!row) continue;
+        this.ensure();
+        await sidebar(this.page, this.channel, "open", row);
+        const v = await this.opened(thread, row.name);
+        this.ensure();
+        if (
+          v.head !== e.view.head ||
+          JSON.stringify(v.turns.slice(-12)) !== JSON.stringify(e.shared)
+        )
+          throw new Hold("changed");
+        e.pending = undefined;
+        const plan = (await this.post("browserPlanReply", {
+          scope,
+          agent: { binding, proposal },
+        })) as Plan | undefined;
+        this.ensure();
+        if (plan?.phase === "review") {
+          this.decisions++;
+          return { state: "review" };
+        }
+        if (plan?.phase !== "ready") return { state: "skipped" };
+        const next = await this.deliver(v, plan, scope);
+        e.shared = next.turns.slice(-12);
+        e.view.head = next.head;
+        e.version = crypto.randomUUID();
+        return { state: "sent" };
+      }
+      throw new Hold("changed");
+    } finally {
+      this.busy = false;
+    }
+  }
+  private async *inbox() {
+    const step = (action: "top" | "rows" | "next") => {
+      this.ensure();
+      return sidebar(this.page, this.channel, action);
+    };
+    if ((await step("top")).moved) await wait(350);
+    let bottom = false;
+    for (let n = 0; n < 500; n++) {
+      yield (await step("rows")).rows;
+      if ((await step("next")).moved) bottom = false;
+      else if (bottom) return;
+      else bottom = true;
+      await wait(400);
+    }
+    this.review++;
   }
   async sharedEntries() {
     if (!this.options.mcp || this.busy || this.stopped) return;
@@ -364,6 +466,7 @@ export class RentalWatch {
           )
             return false;
           if ((t.card || undefined) !== e.card) {
+            e.pending = undefined;
             e.version = crypto.randomUUID();
             e.card = t.card || undefined;
           }
@@ -392,17 +495,7 @@ export class RentalWatch {
       const contacts = new Set(roster.contacts);
       const visited = new Set<string>();
       const good = new Set<string>();
-      const step = async (
-        action: "top" | "rows" | "open" | "next",
-        target?: { id: string; name: string },
-      ) => {
-        this.ensure();
-        return sidebar(this.page, channel, action, target);
-      };
-      if ((await step("top")).moved) await wait(350);
-      let bottom = false;
-      for (let n = 0; n < 500; n++) {
-        const { rows } = await step("rows");
+      for await (const rows of this.inbox()) {
         for (const row of rows) {
           const thread = threadKey(channel, row.id);
           const old = known.get(thread);
@@ -422,7 +515,8 @@ export class RentalWatch {
             continue;
           const before = this.review;
           try {
-            await step("open", row);
+            this.ensure();
+            await sidebar(this.page, channel, "open", row);
             const v = await this.opened(thread, row.name);
             await this.record(v, old);
             good.add(thread);
@@ -436,11 +530,6 @@ export class RentalWatch {
           }
           if (this.review > before) this.issues.add(row.name);
         }
-        if ((await step("next")).moved) bottom = false;
-        else if (bottom) break;
-        else bottom = true;
-        if (n === 499) this.review++;
-        await wait(400);
       }
       this.ensure();
       for (const old of known.values()) {

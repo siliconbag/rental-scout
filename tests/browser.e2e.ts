@@ -15,6 +15,8 @@ const folder = mkdtempSync(join(tmpdir(), "local-scout-"));
 process.env.SCOUT_CONFIG = "config/default.json";
 process.env.SCOUT_DATA = folder;
 process.env.SCOUT_MODEL = "";
+process.env.SCOUT_AI_KEY = "";
+process.env.SCOUT_AI_URL = "https://example.invalid";
 process.env.SCOUT_SEND = "false";
 const { Controller } = await import("../scripts/browser/controller.ts");
 const { chat, sites, allowed } = await import("../scripts/browser/sites.ts");
@@ -251,6 +253,7 @@ test("MCP can read only opt-in turns and propose a version-bound draft, never se
     "rental_list",
     "rental_read",
     "rental_release",
+    "rental_reply",
   ]);
   const call = (name: string, args: Record<string, string> = {}) =>
     client.callTool({ name, arguments: { channel: "messenger", ...args } });
@@ -618,6 +621,7 @@ async function brokerPage(ch: "zalo" | "messenger", key: string) {
 }
 test("panel auto-replies only to fresh routine turns and holds an entire chat for terms or viewings", async () => {
   c.stopAll();
+  c.mcpEnabled = false;
   const { incoming, sent } = await brokerPage("zalo", "auto");
   const { snapshot } = await import("../lib/api.ts");
   await control.getByText("Take back all").click();
@@ -732,5 +736,178 @@ test("live message change between planning and claim prevents an automatic send"
   } finally {
     c.stopAll();
     c.post = post;
+  }
+});
+test("contextual panel sends exact reviewed prose, then holds an indirect offer", async () => {
+  const { incoming, sent } = await brokerPage("zalo", "contextual");
+  const original = global.fetch;
+  process.env.SCOUT_MODEL = "mock";
+  const reply = "Does the study have a door that closes for calls?";
+  const responses = [
+    JSON.stringify({ action: "reply", body: reply }),
+    "send",
+    JSON.stringify({ action: "terms" }),
+  ];
+  const contexts: any[] = [];
+  global.fetch = async (url, init) => {
+    assert.equal(String(url), "https://example.invalid/chat/completions");
+    const call = JSON.parse(String(init?.body));
+    contexts.push(JSON.parse(call.messages[1].content).context);
+    return Response.json({
+      choices: [{ message: { content: responses.shift() } }],
+    });
+  };
+  try {
+    await control.getByText("Take back all").click();
+    await control.getByText("Monitor rentals").first().click();
+    await control.locator("article textarea").first().fill("Sample Realtor");
+    await control.getByRole("checkbox", { name: /Send routine/ }).check();
+    assert.equal(
+      await control.locator("article select").inputValue(),
+      "compose",
+    );
+    await control.getByText("Start monitoring").click();
+    await control.getByText("Stop monitoring").waitFor();
+    const w = await idle("zalo");
+    assert.equal(contexts.length, 0);
+    await incoming("The extra room is a study off the kitchen.");
+    await c.tick("zalo", true);
+    assert.deepEqual(await sent(), [reply]);
+    assert.equal(contexts[1].proposal, reply);
+    await incoming("Would the same arrangement as before work?");
+    await c.tick("zalo", true);
+    assert.equal(contexts[2].prior.at(-1).body, reply);
+    assert.equal(w.decisions, 1);
+    assert.deepEqual(await sent(), [reply]);
+  } finally {
+    c.stopAll();
+    global.fetch = original;
+    process.env.SCOUT_MODEL = "";
+  }
+});
+test("an edited prior message invalidates a composed reply even if the chat head is unchanged", async () => {
+  const { incoming, sent, p } = await brokerPage("messenger", "editprior");
+  const original = global.fetch;
+  process.env.SCOUT_MODEL = "mock";
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    if (calls === 2)
+      await p
+        .locator('[role="log"] span')
+        .first()
+        .evaluate((el) => (el.textContent = "Changed the earlier detail."));
+    const content =
+      calls === 1
+        ? JSON.stringify({
+            action: "reply",
+            body: "Does the back room have a separate entrance?",
+          })
+        : "send";
+    return Response.json({ choices: [{ message: { content } }] });
+  };
+  try {
+    await c.watch("messenger", {
+      ...opts,
+      autoReply: true,
+      composeAI: true,
+      include: ["Sample Realtor"],
+    });
+    await idle("messenger");
+    await incoming("There is another room at the back.");
+    await c.tick("messenger", true);
+    assert.equal(calls, 2);
+    assert.deepEqual(await sent(), []);
+    assert.equal(await p.getByRole("textbox").innerText(), "");
+  } finally {
+    c.stopAll();
+    global.fetch = original;
+    process.env.SCOUT_MODEL = "";
+  }
+});
+test("connected agent uses the existing conversation and its own words without any second model", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } =
+    await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { browserAgent } = await import("../scripts/browser/tools.ts");
+  const server = browserAgent(c),
+    client = new Client({ name: "agent", version: "1" });
+  const [one, two] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(one), server.connect(two)]);
+  const channel = "zalo";
+  const { incoming, sent } = await brokerPage(channel, "agentchat");
+  const call = async (name: string, args: Record<string, string> = {}) => {
+    const response = await client.callTool({
+      name,
+      arguments: { channel, ...args },
+    });
+    if (response.isError) return null;
+    return JSON.parse((response.content as { text: string }[])[0].text);
+  };
+  c.mcpEnabled = true;
+  const original = global.fetch;
+  let attempts = 0;
+  global.fetch = async () => {
+    attempts++;
+    throw Error("no provider");
+  };
+  try {
+    await control.getByText("Take back all").click();
+    await control.getByText("Monitor rentals").first().click();
+    await control.locator("article textarea").first().fill("Sample Realtor");
+    await control.getByRole("checkbox", { name: /Send routine/ }).check();
+    assert.equal(await control.locator("article select").inputValue(), "agent");
+    await control.getByText("Start monitoring").click();
+    await control.getByText("Stop monitoring").waitFor();
+    await idle(channel);
+    const thread = (await call("rental_list")).threads[0].thread;
+    assert.equal((await call("rental_read", { thread })).replyToken, undefined);
+    await incoming("The garden is behind the living room.");
+    await c.tick(channel, true);
+    const first = await call("rental_read", { thread });
+    assert.equal(first.housing.criteria.minBedrooms, config().bedrooms);
+    const body = "Can you get to that garden directly from the living room?";
+    const args = {
+      thread,
+      replyToken: first.replyToken,
+      action: "reply",
+      body,
+    };
+    assert.equal((await call("rental_reply", args)).state, "sent");
+    assert.equal(await call("rental_reply", args), null);
+    await incoming("The door opens onto the garden.");
+    await c.tick(channel, true);
+    const second = await call("rental_read", { thread });
+    assert.equal(second.turns.at(-2).body, body);
+    await incoming("One more detail about the door.");
+    assert.equal(
+      await call("rental_reply", { ...args, replyToken: second.replyToken }),
+      null,
+    );
+    await c.tick(channel, true);
+    const last = await call("rental_read", { thread });
+    assert.equal(
+      (
+        await call("rental_reply", {
+          thread,
+          replyToken: last.replyToken,
+          action: "visit",
+        })
+      ).state,
+      "review",
+    );
+    await incoming("Are you still looking?");
+    await c.tick(channel, true);
+    assert.equal((await call("rental_read", { thread })).replyToken, undefined);
+    assert.deepEqual(await sent(), [body]);
+    assert.equal(attempts, 0);
+    await call("rental_release");
+    assert.equal(await call("rental_reply", args), null);
+  } finally {
+    c.stopAll();
+    global.fetch = original;
+    c.mcpEnabled = false;
+    await client.close();
+    await server.close();
   }
 });

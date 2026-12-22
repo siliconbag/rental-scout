@@ -19,7 +19,8 @@ const request = z.discriminatedUnion("op", [
     exclude: z.array(z.string().trim().min(1).max(200)),
     discover: z.boolean(),
     autoReply: z.boolean().default(false),
-    routeAI: z.boolean().default(false),
+    composeAI: z.boolean().default(false),
+    agentReplies: z.boolean().default(false),
     ai: z.boolean(),
     mcp: z.boolean(),
   }),
@@ -420,21 +421,25 @@ function render({ catalog, language }: { catalog: string; language: string }) {
         "После первого обхода агент отвечает в чатах с одной подходящей карточкой или с точным именем из списка включений выше. Указывайте только уникальные имена. Агент может назвать минимум спален и санузлов, спросить о наличии, фото, состоянии и расположении. Просмотры и условия аренды попадут в «Очередь». До вашего решения чат будет на паузе.",
       ),
     );
-    const router =
-      s.ai &&
-      check(
-        box,
-        t(
-          "Let the configured model classify new messages using up to 12 recent turns",
-          "Разрешить подключенной модели выбирать тип ответа по переписке до 12 реплик",
-        ),
-      );
-    if (router) {
-      router.disabled = true;
-      auto.onchange = () => {
-        router.disabled = !auto.checked;
-      };
-    }
+    const writer = add(
+      add(box, "label", t("Who replies? ", "Кто отвечает? ")),
+      "select",
+    );
+    if (s.mcpEnabled)
+      add(
+        writer,
+        "option",
+        t("Connected agent via MCP", "Подключенный агент через MCP"),
+      ).value = "agent";
+    if (s.ai)
+      add(
+        writer,
+        "option",
+        t("Configured AI model", "Настроенная модель ИИ"),
+      ).value = "compose";
+    add(writer, "option", t("Offline phrases", "Локальные фразы")).value =
+      "local";
+    const description = add(box, "p");
     const ai =
       s.ai &&
       check(
@@ -453,6 +458,32 @@ function render({ catalog, language }: { catalog: string; language: string }) {
           "Открыть MCP-агенту до 12 последних видимых сообщений каждого подходящего диалога",
         ),
       );
+    function updateMode() {
+      writer.disabled = !auto.checked;
+      if (mcp)
+        mcp.parentElement!.hidden = auto.checked && writer.value === "agent";
+      description.textContent = !auto.checked
+        ? t(
+            "Read only. Routine replies are off.",
+            "Только чтение. Автоответы выключены.",
+          )
+        : writer.value === "agent"
+          ? t(
+              "The connected agent can read 12 recent turns per matching chat and send its own replies. No separate model needed.",
+              "Подключенный агент сможет читать 12 последних реплик каждого подходящего чата и отправлять свои ответы. Отдельная модель не нужна.",
+            )
+          : writer.value === "compose"
+            ? t(
+                "The model receives new messages, up to 12 prior turns and selected housing facts. A second call checks the wording.",
+                "Модель получает новые сообщения, до 12 предыдущих реплик и отдельные параметры жилья. Второй вызов проверяет текст.",
+              )
+            : t(
+                "Local phrases only. For free writing, connect an MCP agent or set SCOUT_AI_URL and SCOUT_MODEL.",
+                "Только локальные фразы. Для свободных ответов подключите агента через MCP или задайте SCOUT_AI_URL и SCOUT_MODEL.",
+              );
+    }
+    auto.onchange = writer.onchange = updateMode;
+    updateMode();
     button(
       box,
       t("Start monitoring", "Начать наблюдение"),
@@ -466,9 +497,11 @@ function render({ catalog, language }: { catalog: string; language: string }) {
           exclude: exclude(),
           discover: discover.checked,
           autoReply: auto.checked,
-          routeAI: auto.checked && router && router.checked,
+          composeAI: auto.checked && writer.value === "compose",
+          agentReplies: auto.checked && writer.value === "agent",
           ai: ai && ai.checked,
-          mcp: mcp && mcp.checked,
+          mcp:
+            (auto.checked && writer.value === "agent") || (mcp && mcp.checked),
         });
         box.replaceChildren();
         await refresh();
@@ -612,6 +645,11 @@ function render({ catalog, language }: { catalog: string; language: string }) {
               "Автоответы включены · Отправлено за сеанс ",
             ) +
               w.sent +
+              (w.agentReplies
+                ? t(" · Connected agent", " · Подключенный агент")
+                : w.composeAI
+                  ? t(" · AI writing", " · Ответы с ИИ")
+                  : t(" · Offline phrases", " · Локальные фразы")) +
               t(" · Sent to Queue ", " · Передано в очередь ") +
               w.decisions,
           );

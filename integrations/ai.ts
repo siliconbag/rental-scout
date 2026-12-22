@@ -3,7 +3,12 @@ import { z } from "zod/v4";
 import { json, post } from "./http.ts";
 import type { Config } from "../lib/model.ts";
 export async function ask(
-  role: "reply-router" | "translator" | "negotiator" | "inspector",
+  role:
+    | "reply-writer"
+    | "reply-reviewer"
+    | "translator"
+    | "negotiator"
+    | "inspector",
   context: unknown,
   c: Config,
   images: Buffer[] = [],

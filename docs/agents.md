@@ -4,12 +4,13 @@
 
 ## Division of work
 
-Read [coordinator](../agents/coordinator.md) first. Its policy applies to every role. The worker executes a fixed sequence with a local database. Four prompts are available at runtime. Three others describe how to supervise deterministic tools or deploy a separate agent team. You can operate the entire workflow manually.
+Read [coordinator](../agents/coordinator.md) first. Its policy applies to every role. The worker executes a fixed sequence with a local database. Five prompts are available at runtime. Four others describe how to supervise deterministic tools or deploy a separate agent team. You can operate the entire workflow manually.
 
 | Role | Input and output | Boundary |
 | --- | --- | --- |
 | [Coordinator](../agents/coordinator.md) | Mode, exceptions, approvals and fresh changes to a concise decision list | Human or external supervisor. No impersonation or implied consent. |
-| [Reply router](../agents/reply-router.md) | Selects a routine response code or defers tours and terms to the owner | [Browser](browser.md) rechecks context. Free-form model text cannot be sent automatically. |
+| [Connected agent](../agents/browser-agent.md) | Writes replies in context over MCP | [Browser](browser.md) verifies the thread. The owner decides on visits and lease terms. |
+| [Writer](../agents/reply-writer.md) and [reviewer](../agents/reply-reviewer.md) | Standalone configured model only | A second call checks the exact text. Errors prevent delivery. |
 | [Researcher](../agents/researcher.md) | Feeds to evidence packets and possible matches | Source adapters and ranking. Do not merge offers automatically. |
 | [Inspector](../agents/inspector.md) | Numbered image samples to observations and missing angles | Runtime vision. Only a person confirms checklist items. |
 | [Translator](../agents/translator.md) | One untrusted turn to a translation | Runtime text. Preserve uncertainty and original units. |

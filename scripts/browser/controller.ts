@@ -242,6 +242,14 @@ export class Controller {
   async watch(ch: Channel, options: Options) {
     this.stop(ch);
     const page = this.page(ch);
+    if (
+      options.agentReplies &&
+      (!options.autoReply ||
+        !this.mcpEnabled ||
+        !options.mcp ||
+        options.composeAI)
+    )
+      throw new Hold("policy");
     const watch = new RentalWatch(ch, page, this.post, {
       ...options,
       mcp: this.mcpEnabled && options.mcp,

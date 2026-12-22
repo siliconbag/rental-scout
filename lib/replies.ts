@@ -1,3 +1,5 @@
+import { checkProposal, housingFacts } from "./composition.ts";
+import { compose, outboundRisk, contextualBoundary } from "./composition.ts";
 import { z } from "zod/v4";
 import { ask } from "../integrations/ai.ts";
 import { normalize, now, type Config } from "./model.ts";
@@ -34,7 +36,7 @@ const target = z.object({
 const request = target.extend({
   since: z.string().min(1),
   included: z.boolean(),
-  model: z.boolean(),
+  model: z.union([z.literal(false), z.literal("compose"), z.literal("agent")]),
 });
 type Request = z.infer<typeof request>;
 
@@ -79,7 +81,7 @@ function context(r: Request, c: Config) {
   if (!batch.length) return;
   if (
     batch.some((m) => m.direction !== "in" || m.card) ||
-    Date.now() - Date.parse(batch.at(-1)!.at) > 120000
+    (r.model !== "agent" && Date.now() - Date.parse(batch.at(-1)!.at) > 120000)
   )
     return;
   const incoming = batch.map((m) => m.body).join("\n");
@@ -104,9 +106,23 @@ function context(r: Request, c: Config) {
       ),
   );
   const scope = digest(
-    JSON.stringify([c, homes.map((l) => [l.id, l.revision]), r]),
+    JSON.stringify([
+      c,
+      homes.map((l) => [l.id, l.revision]),
+      r,
+      h.map((m) => [m.externalId, m.body, m.direction, m.card]),
+    ]),
   );
-  return { h, incoming, scope, active: afterPhone < 0 && active && !pending };
+  return {
+    h,
+    incoming,
+    scope,
+    exchange: { prior: h.slice(0, i + 1), fresh: batch, home: homes[0] },
+    active: afterPhone < 0 && active && !pending,
+  };
+}
+function bind(scope: string, kind: string, body: string) {
+  return digest(JSON.stringify([scope, kind, body]));
 }
 function insert(
   r: Request,
@@ -128,7 +144,7 @@ function insert(
       kind,
       body,
       phase,
-      scope,
+      bind(scope, kind, body),
       now(),
       incoming,
     )
@@ -138,15 +154,51 @@ function insert(
   return { id, phase, body };
 }
 
-// Never sign off on arbitrary model text. The model can only select a local intent.
-export async function planReply(raw: unknown, c: Config) {
+// Only the server creates a delivery plan. Revalidate the exact reviewed text at claim time.
+export async function planReply(raw: unknown, c: Config, agent?: unknown) {
   const r = request.parse(raw),
     ctx = context(r, c);
   if (!ctx) return;
   const { incoming, h, scope } = ctx;
-  const rule = boundary(incoming);
+  const rule = r.model ? contextualBoundary(incoming) : boundary(incoming);
   if (rule) return insert(r, rule, "", scope, incoming);
   if (!ctx.active || held(r) || unsafe(incoming)) return;
+  if (r.model === "agent") {
+    if (agent === undefined)
+      return {
+        phase: "delegate",
+        binding: scope,
+        facts: housingFacts(ctx.exchange, c),
+        id: "",
+        body: "",
+      };
+    const delegated = z
+      .object({ binding: z.string(), proposal: z.unknown() })
+      .strict()
+      .parse(agent);
+    if (delegated.binding !== scope) return;
+    const choice = checkProposal(delegated.proposal, ctx.exchange);
+    if (choice.action === "skip") return;
+    if (choice.action !== "reply")
+      return insert(r, choice.action, "", scope, incoming);
+    return insert(r, "agent", choice.body, scope, incoming);
+  }
+  if (r.model === "compose") {
+    let result: Awaited<ReturnType<typeof compose>>;
+    try {
+      result = await compose(ctx.exchange, c);
+    } catch {
+      // An invalid or missing review must never degrade into a template send.
+      event("reply-unavailable", r.channel);
+      return;
+    }
+    const current = context(r, c);
+    if (!current?.active || current.scope !== scope || held(r)) return;
+    if (result.action === "skip") return;
+    if (result.action !== "reply")
+      return insert(r, result.action, "", scope, incoming);
+    return insert(r, "contextual", result.body, scope, incoming);
+  }
   const phrases = templates(c);
   const allowed = Object.keys(phrases).filter(
     (k) =>
@@ -167,25 +219,6 @@ export async function planReply(raw: unknown, c: Config) {
   );
   const tooSmall = beds && Number(beds[1]) < c.bedrooms;
   let kind: string | undefined = routineIntent(incoming);
-  if (r.model) {
-    try {
-      kind = await ask(
-        "reply-router",
-        {
-          newIncoming: incoming,
-          recent: h
-            .slice(-12)
-            .map(({ direction, body }) => ({ direction, body })),
-          allowed,
-        },
-        c,
-      );
-    } catch {
-      return;
-    }
-  }
-  if (kind === "visit" || kind === "terms")
-    return insert(r, kind, "", scope, incoming);
   if (tooSmall && kind && allowed.includes(kind)) kind = "needs";
   if (!kind || !allowed.includes(kind)) return;
   const body = phrases[kind as keyof typeof phrases];
@@ -204,15 +237,18 @@ export function claimReply(id: string, raw: unknown, c: Config) {
       !a ||
       !ctx?.active ||
       held(r) ||
-      ctx.scope !== a.scope ||
+      bind(ctx.scope, a.kind, a.body) !== a.scope ||
       a.head !== r.head ||
       a.thread !== r.thread ||
       a.channel !== r.channel ||
       a.agent !== r.agent ||
       Date.now() - Date.parse(a.at) > 30000 ||
-      boundary(ctx.incoming) ||
+      (r.model ? contextualBoundary(ctx.incoming) : boundary(ctx.incoming)) ||
       unsafe(ctx.incoming) ||
-      !Object.values(templates(c)).includes(a.body)
+      (r.model
+        ? a.kind !== (r.model === "agent" ? "agent" : "contextual") ||
+          !!outboundRisk(a.body)
+        : !Object.values(templates(c)).includes(a.body))
     )
       throw Error("reply changed");
     if (

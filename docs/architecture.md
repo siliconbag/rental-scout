@@ -27,8 +27,8 @@ flowchart LR
   R -->|New turns / Новые реплики| API
   API -->|Opt in / По разрешению| RP[Routine replies / Автоответы]
   RP -->|Terms or visit / Условия или просмотр| UI
-  RP -->|Checked template / Проверенная фраза| LH
-  MCP[Optional MCP client] -->|List, read, draft, release| LH
+  RP -->|Recheck context / Сверка переписки| LH
+  MCP[Optional MCP client] -->|List, read, draft, delegated reply, release| LH
   API -. optional .-> Maps[Places / Routes / Sheets]
   G -. confirmed .-> C[Calendar]
 ```

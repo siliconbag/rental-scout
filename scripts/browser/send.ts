@@ -14,8 +14,15 @@ export async function sendVerified(
   const ch = view.channel;
   const verify = async (draft = "") => {
     ensure();
-    const current = await chat(page, ch);
-    if (compare(view, current, draft).length) throw new Hold("changed");
+    // A broker may edit an earlier turn while the model is composing.
+    // The latest message alone is insufficient to detect that change.
+    const limit = Math.max(12, Math.min(view.turns.length, 42));
+    const current = await chat(page, ch, limit);
+    if (
+      compare(view, current, draft).length ||
+      JSON.stringify(view.turns.slice(-limit)) !== JSON.stringify(current.turns)
+    )
+      throw new Hold("changed");
     ensure();
   };
 

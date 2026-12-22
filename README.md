@@ -46,6 +46,8 @@ npm run browser:install
 npm run browser
 ```
 
+**Already using an AI agent?** Connect it [via MCP](docs/browser.md#external-mcp-agent) instead of starting a standalone browser. Enable routine replies and choose **Connected agent via MCP**. Schedule the [inbox instructions](agents/browser-agent.md) in your client. Your agent writes in context without a separate Rental Scout model key.
+
 Sign in on the site, return to the panel, choose **Monitor rentals**, review exclusions and click **Start monitoring**. By default the agent checks known rental chats and discovers new ones five minutes after each scan. Keep the browser open. **Take back all** stops monitoring. In search mode you can enable **Send routine replies automatically**. Viewing requests and rental terms go to Queue for your decision. See [browser and MCP setup](docs/browser.md).
 
 ## Set up a search

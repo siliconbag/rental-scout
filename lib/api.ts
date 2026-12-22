@@ -259,7 +259,7 @@ export async function command(raw: unknown, user: User) {
       );
     }
     case "browserPlanReply":
-      return planReply(data.scope, c);
+      return planReply(data.scope, c, data.agent);
     case "browserClaimReply":
       return claimReply(id(), data.scope, c);
     case "browserReceipt":

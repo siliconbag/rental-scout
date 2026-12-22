@@ -1,7 +1,6 @@
 import { normalize, type Config } from "./model.ts";
 
-// Only locally authored, non-binding text can reach automatic delivery.
-// Broker text and free-form model output are never interpolated.
+// Offline mode only. This dictionary is never used for contextual writing.
 const words = {
   en: {
     needs:
